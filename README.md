@@ -3,8 +3,6 @@
 Native KUAL-launched dashboard for the Kindle Paperwhite 2 (6th generation,
 firmware 5.12.2.2). It uses the FBInk binary already present in `libkh/bin` to
 draw a grayscale image dashboard in Inter. It does not use the Kindle browser.
-Inter is distributed under the SIL Open Font License; see
-`assets/Inter-OFL.txt`.
 
 ![Railwatch dashboard preview with synthetic train data](docs/preview.png)
 
@@ -79,6 +77,15 @@ For either installation method, install your location config with
 `just deploy-config` or manually copy it to `/documents/railwatch.json`.
 Eject the Kindle cleanly, unplug it, open KUAL,
 then select **Railwatch → Open train dashboard**.
+
+### First-launch checklist
+
+- Confirm KUAL and FBInk are installed and the Kindle has Wi-Fi.
+- Check that `documents/railwatch.json` has your location and contact email.
+- Eject the Kindle before disconnecting it, then open Railwatch from KUAL.
+- Check the data timestamp and try the experimental exit control. If needed,
+  use KUAL's **Stop dashboard** and **Restore sleep** recovery actions.
+
 Tap the train icon in the top-right to exit (experimental touchscreen support).
 Railwatch also listens for a short press of the physical power button to exit.
 When a separate power-button input is detected, it captures touchscreen input
@@ -111,7 +118,7 @@ are respected. No-known-train defaults to 15 minutes. The screen redraws
 locally at most once per minute when a train is within 15 minutes, and
 otherwise every five minutes; these redraws do not themselves make API calls.
 An expected passage remains visible for two minutes after its estimate,
-labelled "Fährt jetzt vorbei" with its estimated time, not as an observed passage. This experimental
+labelled "Vorbeifahrt erwartet" with its estimated time, not as an observed passage. This experimental
 background mode and touchscreen exit still need verification on the PW2; the
 Kindle home screen can still redraw over this framebuffer-based dashboard.
 

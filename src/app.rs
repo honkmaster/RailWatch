@@ -24,15 +24,18 @@ pub(crate) fn run() {
         .cloned()
         .unwrap_or_else(|| "/mnt/us/documents/railwatch.json".into());
     let config = match std::fs::read_to_string(path)
-        .map_err(|e| format!("Koordinaten-Datei fehlt: {e}"))
-        .and_then(|s| serde_json::from_str::<Config>(&s).map_err(|e| format!("JSON-Fehler: {e}")))
-    {
+        .map_err(|e| ("Konfiguration fehlt", format!("Dateifehler: {e}")))
+        .and_then(|s| {
+            serde_json::from_str::<Config>(&s)
+                .map_err(|e| ("Konfiguration ungültig", format!("JSON-Fehler: {e}")))
+        }) {
         Ok(cfg) => cfg,
-        Err(e) => {
+        Err((title, e)) => {
             if probe {
                 eprintln!("{e}");
             } else {
-                draw_error(&e);
+                eprintln!("{e}");
+                draw_message(title, "railwatch.json auf dem Kindle prüfen.");
             }
             return;
         }
@@ -46,7 +49,10 @@ pub(crate) fn run() {
         if probe {
             eprintln!("Koordinaten oder JSON-Version ungueltig.");
         } else {
-            draw_error("Koordinaten oder JSON-Version ungueltig.");
+            draw_message(
+                "Konfiguration ungültig",
+                "Koordinaten und Version in railwatch.json prüfen.",
+            );
         }
         return;
     }
@@ -105,7 +111,8 @@ pub(crate) fn run() {
                 && error.status != Some(408)
                 && error.status != Some(429)
             {
-                draw_error(&error.message);
+                eprintln!("{}", error.message);
+                draw_message("Anfrage fehlgeschlagen", "Bitte das Railwatch-Log prüfen.");
                 return;
             }
             (load_snapshot(&config), true, 1, error.retry_after)
@@ -115,7 +122,7 @@ pub(crate) fn run() {
         if let Some(ref current) = snapshot {
             draw(&config, tz, &current.passages, current.fetched_at, offline);
         } else {
-            draw_error("Keine gespeicherten Daten.");
+            draw_error("Keine gespeicherten Daten.", config.automatic_refresh);
         }
         if !config.automatic_refresh {
             if offline
@@ -191,11 +198,7 @@ pub(crate) fn run() {
                     && error.status != Some(408)
                     && error.status != Some(429)
                 {
-                    if let Some(ref current) = snapshot {
-                        draw(&config, tz, &current.passages, current.fetched_at, true);
-                    } else {
-                        draw_error(&error.message);
-                    }
+                    draw_message("Anfrage fehlgeschlagen", "Bitte das Railwatch-Log prüfen.");
                     break;
                 }
             }

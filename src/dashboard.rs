@@ -22,11 +22,15 @@ pub(crate) fn draw_message(title: &str, detail: &str) {
     }
 }
 
-pub(crate) fn draw_error(message: &str) {
+pub(crate) fn draw_error(message: &str, retrying: bool) {
     eprintln!("{message}");
     draw_message(
         "Daten nicht verfügbar",
-        "WLAN prüfen und in KUAL neu laden.",
+        if retrying {
+            "Erneuter Versuch folgt automatisch."
+        } else {
+            "Verbindung prüfen und in KUAL neu laden."
+        },
     );
 }
 
@@ -98,7 +102,7 @@ pub(crate) fn render(
     };
     c.text(&short(&subtitle, 35), 42, 104, 27.0, 80);
     c.rect(42, 130, 674, 2, 60);
-    c.text("NÄCHSTE VORBEIFAHRT", 42, 178, 26.0, 20);
+    c.text("NÄCHSTE VORBEIFAHRT", 42, 178, 27.0, 35);
     let display_now = Utc::now();
     let upcoming: Vec<_> = passages
         .iter()
@@ -119,7 +123,17 @@ pub(crate) fn render(
             48.0,
             20,
         );
-        c.text("Bitte in KUAL neu laden.", 42, 300, 27.0, 80);
+        c.text(
+            if cfg.automatic_refresh {
+                "Erneuter Versuch folgt automatisch."
+            } else {
+                "Bitte in KUAL neu laden."
+            },
+            42,
+            300,
+            27.0,
+            80,
+        );
     } else if let Some(next) = upcoming.first() {
         if let Some(brand) = branding::select(&next.line, &next.operator) {
             let logo = brand.logo();
@@ -137,17 +151,18 @@ pub(crate) fn render(
         }
         let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
         if next.at <= display_now {
-            let label = "Fährt jetzt vorbei";
+            let label = "Vorbeifahrt erwartet";
             let size = fit_text(&c, label, 66.0, 674.0);
             c.bold(label, 42, 275, size, 10);
         } else {
-            c.bold(&format!("In {mins} Min."), 42, 275, 80.0, 10);
+            c.text("In", 42, 275, 40.0, 10);
+            c.bold(&format!("{mins} Min."), 96, 275, 86.0, 10);
         }
-        c.rect(42, 298, 125, 68, 28);
-        let (line, number) = line_and_number(next);
-        let size = fit_text(&c, line, 28.0, 109.0);
-        let line_x = 104 - (c.text_width(line, size) / 2.0) as i32;
-        c.text(line, line_x, 343, size, 250);
+        c.rect(42, 298, 155, 80, 28);
+        let (line, _) = line_and_number(next);
+        let size = fit_text(&c, line, 44.0, 139.0);
+        let line_x = 119 - (c.text_width(line, size) / 2.0) as i32;
+        c.bold(line, line_x, 355, size, 250);
         let direction = if next.destination.is_empty() {
             &next.to
         } else {
@@ -158,13 +173,9 @@ pub(crate) fn render(
         } else {
             "Richtung "
         };
-        c.text(
-            &format!("{}{}", prefix, short(direction, 22)),
-            184,
-            325,
-            29.0,
-            20,
-        );
+        let direction = format!("{}{}", prefix, short(direction, 22));
+        let direction_size = fit_text(&c, &direction, 42.0, 505.0);
+        c.text(&direction, 211, 332, direction_size, 20);
         let quality = if next.at <= display_now {
             format!(
                 "Erwartet {} · {}",
@@ -174,33 +185,31 @@ pub(crate) fn render(
         } else {
             quality_label(&next.quality).to_string()
         };
-        let detail = match number {
-            Some(n) => format!("Zug {n} · {quality}"),
+        let detail = match delay_label(next.delay_seconds) {
+            Some(delay) => format!("{quality} · {delay}"),
             None => quality,
         };
-        let detail = match delay_label(next.delay_seconds) {
-            Some(delay) => format!("{detail} · {delay}"),
-            None => detail,
-        };
-        let detail_size = fit_text(&c, &detail, 23.0, 532.0);
-        c.text(&detail, 184, 358, detail_size, 85);
-        c.text(&short(&cfg.name, 18), 320, 413, 20.0, 35);
-        c.rect(66, 442, 628, 3, 35);
-        c.circle(66, 443, 7, 35);
-        c.circle(694, 443, 7, 35);
+        let detail_size = fit_text(&c, &detail, 24.0, 505.0);
+        c.text(&detail, 211, 367, detail_size, 85);
+        let location = short(&cfg.name, 18);
+        let location_x = 378 - (c.text_width(&location, 22.0) / 2.0) as i32;
+        c.text(&location, location_x, 438, 22.0, 35);
+        c.rect(66, 467, 628, 3, 35);
+        c.circle(66, 468, 7, 35);
+        c.circle(694, 468, 7, 35);
         for i in 0..6 {
-            c.rect(377, 421 + i * 7, 3, 4, 35);
+            c.rect(377, 446 + i * 7, 3, 4, 35);
         }
         let now = Utc::now();
         if now >= next.segment_departure && now <= next.at {
             let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
             let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
             let badge_x = (66.0 + (elapsed / total).clamp(0.0, 1.0) * 295.0) as i32;
-            c.rect(badge_x - 45, 421, 90, 44, 28);
+            c.rect(badge_x - 45, 446, 90, 44, 28);
             let marker = format!("{line} →");
             let marker_size = fit_text(&c, &marker, 21.0, 78.0);
             let label_x = badge_x - (c.text_width(&marker, marker_size) / 2.0) as i32;
-            c.bold(&marker, label_x, 450, marker_size, 250);
+            c.bold(&marker, label_x, 475, marker_size, 250);
         }
         let origin = if next.origin.is_empty() {
             &next.from
@@ -212,13 +221,13 @@ pub(crate) fn render(
         } else {
             &next.destination
         };
-        c.text(&short(origin, 22), 66, 493, 22.0, 50);
-        c.text_right(&short(destination, 22), 694, 493, 22.0, 50);
+        c.text(&short(origin, 22), 66, 518, 23.0, 50);
+        c.text_right(&short(destination, 22), 694, 518, 23.0, 50);
     } else {
         c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
         c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
     }
-    c.rect(42, 553, 674, 2, 60);
+    c.rect(42, 578, 674, 2, 60);
     c.text(
         if stale {
             "LETZTE DATEN (VERALTET)"
@@ -226,33 +235,34 @@ pub(crate) fn render(
             "WEITERE VORBEIFAHRTEN"
         },
         42,
-        603,
-        26.0,
-        20,
+        628,
+        27.0,
+        35,
     );
     for (i, p) in upcoming.iter().skip(1).take(3).enumerate() {
         let local = p.at.with_timezone(&tz);
-        let y = 665 + i as i32 * 82;
+        let y = 692 + i as i32 * 88;
         let destination = if p.destination.is_empty() {
             format!("via {}", p.to)
         } else {
             p.destination.clone()
         };
         let destination = format!("→ {}", short(&destination, 20));
-        let (line, number) = line_and_number(p);
-        let train = match number {
-            Some(n) => format!("{line} ({n})"),
-            None => line.to_string(),
-        };
+        let (train, _) = line_and_number(p);
         let delay = delay_label(p.delay_seconds)
-            .map(|value| format!(" {value}"))
+            .map(|value| format!("  {value}"))
             .unwrap_or_default();
-        let left = format!("{}  {}{}", local.format("%H:%M"), train, delay);
-        let right_width = c.text_width(&destination, 29.0);
-        let left_width = (716.0 - right_width - 24.0 - 42.0).max(80.0);
-        let left_size = fit_text(&c, &left, 29.0, left_width);
-        c.text(&left, 42, y, left_size, 20);
-        c.text_right(&destination, 716, y, 29.0, 20);
+        let left = format!("{train}{delay}");
+        let destination_size = fit_text(&c, &destination, 35.0, 330.0);
+        let right_width = c.text_width(&destination, destination_size);
+        let train_x = 154;
+        let left_width = (716.0 - right_width - 24.0 - train_x as f32).max(40.0);
+        let left_size = fit_text(&c, &left, 35.0, left_width);
+        c.text(&local.format("%H:%M").to_string(), 42, y, 35.0, 20);
+        c.bold(train, train_x, y, left_size, 20);
+        let delay_x = train_x + c.text_width(train, left_size).ceil() as i32;
+        c.text(&delay, delay_x, y, left_size, 55);
+        c.text_right(&destination, 716, y, destination_size, 20);
         c.rect(42, y + 28, 674, 1, 150);
     }
     let age = Utc::now() - fetched;
@@ -264,18 +274,17 @@ pub(crate) fn render(
     c.text(
         &format!("{} {}", status, fetched.with_timezone(&tz).format("%H:%M")),
         42,
-        952,
-        21.0,
+        969,
+        24.0,
         85,
     );
-    c.text_right("Zeit und Position geschätzt", 716, 952, 21.0, 85);
     let attribution = if displayed_brand == Some(Brand::Ice) {
         "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors · ICE: CellarDoor85, CC BY-SA 3.0 DE"
     } else {
         "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors"
     };
-    let attribution_size = fit_text(&c, attribution, 15.0, 674.0);
-    c.text(attribution, 42, 995, attribution_size, 85);
+    let attribution_size = fit_text(&c, attribution, 17.0, 674.0);
+    c.text(attribution, 42, 1005, attribution_size, 85);
     c.save(path)
 }
 
@@ -288,7 +297,8 @@ pub(crate) fn draw(
 ) {
     let path = "/tmp/railwatch-screen.png";
     if let Err(e) = render(cfg, tz, passages, fetched, offline, path) {
-        draw_error(&format!("Bildfehler: {e}"));
+        eprintln!("Bildfehler: {e}");
+        draw_message("Bildfehler", "Bitte in KUAL neu starten.");
         return;
     }
     let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();

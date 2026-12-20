@@ -27,7 +27,7 @@ pub(crate) fn render_preview(args: &[String]) {
             line: if i == 0 && args.iter().any(|arg| arg == "--ice") {
                 "ICE 123".into()
             } else if i == 0 && args.iter().any(|arg| arg == "--ic") {
-                "IC56 (52037)".into()
+                "IC58 (23456)".into()
             } else if i == 0 && args.iter().any(|arg| arg == "--rs") {
                 "RS3".into()
             } else if i == 0 && args.iter().any(|arg| arg == "--long") {
@@ -35,7 +35,7 @@ pub(crate) fn render_preview(args: &[String]) {
             } else {
                 line.into()
             },
-            train: String::new(),
+            train: ["23456", "83389", "44211", "83401"][i].into(),
             operator: if i == 0 && !args.iter().any(|arg| arg == "--nwb") {
                 "DB Regio AG".into()
             } else {
