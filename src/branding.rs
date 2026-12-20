@@ -60,13 +60,13 @@ impl Brand {
             },
             Self::RegioSBahn => Logo {
                 bytes: include_bytes!("../assets/regio-s-bahn.png"),
-                width: 190,
-                height: 56,
+                width: 224,
+                height: 66,
             },
             Self::DeutscheBahn => Logo {
                 bytes: include_bytes!("../assets/deutsche-bahn.png"),
-                width: 80,
-                height: 56,
+                width: 94,
+                height: 66,
             },
             Self::NordWestBahn => Logo {
                 bytes: include_bytes!("../assets/nordwestbahn.png"),
@@ -104,6 +104,7 @@ mod tests {
             Brand::NordWestBahn,
         ] {
             let logo = brand.logo();
+            assert!(logo.height >= 66);
             assert!(Canvas::new(758, 1024)
                 .logo(logo.bytes, 0, 0, logo.width, logo.height)
                 .is_ok());
