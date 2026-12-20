@@ -23,7 +23,15 @@ to pass the Beispielstandort observation point on the Oldenburg–Bremen line. T
 multiple services and operators; it does not establish that every service
 crosses every observation point.
 
-The UI shows the supplied DB or NordWestBahn image only when the trip details
-explicitly identify that operator. Unknown operators are not assigned a logo.
-Images were supplied by the user; trademarks belong to their owners. Their
-permission and redistribution terms should be checked before publishing them.
+The UI shows the DB or NordWestBahn mark only when the trip details explicitly
+identify that operator. Unknown operators are not assigned a logo.
+
+The source SVGs come from Wikimedia Commons:
+
+- [Deutsche Bahn AG-Logo.svg](https://commons.wikimedia.org/wiki/File:Deutsche_Bahn_AG-Logo.svg)
+- [NordWestBahn 2016 logo.svg](https://commons.wikimedia.org/wiki/File:NordWestBahn_2016_logo.svg)
+
+The PNGs were rasterized from the SVGs for the Kindle; the display renders
+them in monochrome. Commons describes these text logos as public domain due to
+their simplicity, but separately notes that trademark restrictions can apply.
+Check the source pages and trademark conditions before redistributing.

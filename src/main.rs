@@ -424,6 +424,21 @@ fn short(text: &str, max: usize) -> String {
     }
 }
 
+fn operator_logo(operator: &str) -> Option<(&'static [u8], usize, usize)> {
+    let operator = operator.to_lowercase();
+    if operator.contains("nordwestbahn") {
+        Some((include_bytes!("../assets/nordwestbahn.png"), 175, 60))
+    } else if operator.contains("deutsche bahn")
+        || operator == "db"
+        || operator.starts_with("db regio")
+        || operator.starts_with("db fernverkehr")
+    {
+        Some((include_bytes!("../assets/deutsche-bahn.png"), 61, 43))
+    } else {
+        None
+    }
+}
+
 fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, offline: bool, path: &str) -> Result<(), String> {
     let mut c = canvas::Canvas::new(758, 1024);
     c.bold("Zugradar", 42, 60, 42.0, 15);
@@ -463,6 +478,11 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, of
             next.quality.clone()
         };
         c.text(&quality, 184, 358, 23.0, 85);
+        if let Some((logo, width, height)) = operator_logo(&next.operator) {
+            if let Err(error) = c.logo(logo, 716 - width as i32, 338, width, height) {
+                eprintln!("Operator logo could not be rendered: {error}");
+            }
+        }
         c.text(&short(&cfg.name, 18), 320, 413, 20.0, 35);
         c.rect(66, 442, 628, 3, 35);
         c.circle(66, 443, 7, 35);
@@ -524,7 +544,7 @@ fn main() {
             segment_departure: now - Duration::minutes(4),
             line: ["RE 1", "RS 3", "RE 18", "RE 1"][i].into(),
             train: String::new(),
-            operator: String::new(),
+            operator: if i == 0 && !args.iter().any(|arg| arg == "--nwb") { "DB Regio AG".into() } else { "NordWestBahn".into() },
             trip_id: String::new(),
             destination: (*to).into(),
             origin: "Oldenburg Hbf".into(),
@@ -771,5 +791,16 @@ mod tests {
         assert!(!still_visible(now - Duration::seconds(121), now));
     }
 
-
+    #[test]
+    fn operator_logos_require_an_identified_operator() {
+        assert!(operator_logo("NordWestBahn").is_some());
+        assert!(operator_logo("DB Regio AG").is_some());
+        assert!(operator_logo("DB Fernverkehr AG").is_some());
+        assert!(operator_logo("Unknown operator").is_none());
+        assert!(operator_logo("").is_none());
+        for name in ["DB Regio", "NordWestBahn"] {
+            let (image, width, height) = operator_logo(name).unwrap();
+            assert!(canvas::Canvas::new(758, 1024).logo(image, 0, 0, width, height).is_ok());
+        }
+    }
 }

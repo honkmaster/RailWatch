@@ -1,6 +1,6 @@
 use fontdue::{Font, FontSettings};
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Cursor};
 
 pub struct Canvas {
     pub width: usize,
@@ -105,6 +105,53 @@ impl Canvas {
     pub fn text_right(&mut self, text: &str, right: i32, baseline: i32, size: f32, color: u8) {
         let x = right - self.text_width(text, size).ceil() as i32;
         self.text(text, x, baseline, size, color);
+    }
+
+    /// Composite a supplied light-background logo as neutral black ink. Bright
+    /// pixels become transparent, so the image fits the e-ink background.
+    pub fn logo(&mut self, source: &[u8], x: i32, y: i32, width: usize, height: usize) -> Result<(), String> {
+        let mut decoder = png::Decoder::new(Cursor::new(source));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut pixels).map_err(|e| e.to_string())?;
+        let source_width = info.width as usize;
+        let source_height = info.height as usize;
+        let channels = match info.color_type {
+            png::ColorType::Rgb => 3,
+            png::ColorType::Rgba => 4,
+            png::ColorType::Grayscale => 1,
+            png::ColorType::GrayscaleAlpha => 2,
+            _ => return Err("unsupported logo format".into()),
+        };
+        for dy in 0..height {
+            for dx in 0..width {
+                let mut ink = 0u32;
+                let mut samples = 0u32;
+                let x0 = dx * source_width / width;
+                let x1 = ((dx + 1) * source_width / width).max(x0 + 1).min(source_width);
+                let y0 = dy * source_height / height;
+                let y1 = ((dy + 1) * source_height / height).max(y0 + 1).min(source_height);
+                for sy in y0..y1 {
+                    for sx in x0..x1 {
+                        let index = (sy * source_width + sx) * channels;
+                        let (darkest, alpha) = match channels {
+                            4 => (pixels[index].min(pixels[index + 1]).min(pixels[index + 2]), pixels[index + 3]),
+                            3 => (pixels[index].min(pixels[index + 1]).min(pixels[index + 2]), 255),
+                            2 => (pixels[index], pixels[index + 1]),
+                            _ => (pixels[index], 255),
+                        };
+                        let strength = if darkest > 220 { 0 } else { (255 - darkest) as u32 };
+                        ink += strength * u32::from(alpha) / 255;
+                        samples += 1;
+                    }
+                }
+                if samples > 0 {
+                    self.pixel(x + dx as i32, y + dy as i32, 25, (ink / samples) as u8);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn bold(&mut self, text: &str, x: i32, baseline: i32, size: f32, color: u8) {
