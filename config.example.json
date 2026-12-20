@@ -6,5 +6,6 @@
   "timezone": "Europe/Berlin",
   "label": "Beispielstandort",
   "contact_email": "",
-  "automatic_refresh": false
+  "automatic_refresh": false,
+  "orientation": "portrait"
 }

@@ -192,14 +192,54 @@ impl Canvas {
     }
 
     pub fn save(&self, path: &str) -> Result<(), String> {
+        self.save_pixels(path, self.width, self.height, &self.pixels)
+    }
+
+    /// Rotate clockwise into the portrait framebuffer without changing its mode.
+    pub fn save_rotated(&self, path: &str) -> Result<(), String> {
+        let mut pixels = vec![0; self.width * self.height];
+        for y in 0..self.height {
+            for x in 0..self.width {
+                pixels[x * self.height + (self.height - 1 - y)] = self.pixels[y * self.width + x];
+            }
+        }
+        self.save_pixels(path, self.height, self.width, &pixels)
+    }
+
+    fn save_pixels(
+        &self,
+        path: &str,
+        width: usize,
+        height: usize,
+        pixels: &[u8],
+    ) -> Result<(), String> {
         let file = File::create(path).map_err(|e| e.to_string())?;
-        let mut encoder =
-            png::Encoder::new(BufWriter::new(file), self.width as u32, self.height as u32);
+        let mut encoder = png::Encoder::new(BufWriter::new(file), width as u32, height as u32);
         encoder.set_color(png::ColorType::Grayscale);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer
-            .write_image_data(&self.pixels)
-            .map_err(|e| e.to_string())
+        writer.write_image_data(pixels).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotated_png_has_expected_size_and_pixels() {
+        let mut c = Canvas::new(3, 2);
+        c.rect(0, 0, 1, 1, 0);
+        c.rect(2, 1, 1, 1, 100);
+        let path =
+            std::env::temp_dir().join(format!("railwatch-rotation-{}.png", std::process::id()));
+        c.save_rotated(path.to_str().unwrap()).unwrap();
+        let decoder = png::Decoder::new(File::open(&path).unwrap());
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.height), (2, 3));
+        assert_eq!(pixels, vec![245, 0, 245, 245, 100, 245]);
+        std::fs::remove_file(path).unwrap();
     }
 }

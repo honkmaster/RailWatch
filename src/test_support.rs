@@ -4,6 +4,7 @@ use crate::model::{Config, Passage};
 
 pub(crate) fn config(lat: f64, lon: f64) -> Config {
     Config {
+        orientation: crate::model::Orientation::Portrait,
         version: 1,
         name: "Test".into(),
         latitude: lat,

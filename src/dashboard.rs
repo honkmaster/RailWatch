@@ -4,13 +4,30 @@ use std::process::Command;
 
 use crate::branding::{self, Brand};
 use crate::canvas;
-use crate::model::{Config, Passage};
+use crate::model::{Config, Orientation, Passage};
 use crate::power;
 use crate::schedule::still_visible;
 
 const FBINK: &str = "/mnt/us/libkh/bin/fbink";
 
 pub(crate) fn draw_message(title: &str, detail: &str) {
+    draw_message_oriented(title, detail, Orientation::Portrait);
+}
+
+pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: Orientation) {
+    if orientation == Orientation::Landscape {
+        let mut c = canvas::Canvas::new(1024, 758);
+        c.bold("Zugradar", 42, 60, 42.0, 15);
+        c.train_icon(932, 56);
+        c.rect(42, 130, 940, 2, 60);
+        c.bold(title, 42, 245, 42.0, 20);
+        c.text(detail, 42, 305, 24.0, 75);
+        let path = "/tmp/railwatch-screen.png";
+        if c.save_rotated(path).is_ok() {
+            let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
+        }
+        return;
+    }
     let mut c = canvas::Canvas::new(758, 1024);
     c.bold("Zugradar", 42, 60, 42.0, 15);
     c.train_icon(668, 56);
@@ -23,15 +40,16 @@ pub(crate) fn draw_message(title: &str, detail: &str) {
     }
 }
 
-pub(crate) fn draw_error(message: &str, retrying: bool) {
+pub(crate) fn draw_error(message: &str, retrying: bool, orientation: Orientation) {
     eprintln!("{message}");
-    draw_message(
+    draw_message_oriented(
         "Daten nicht verfügbar",
         if retrying {
             "Erneuter Versuch folgt automatisch."
         } else {
             "Verbindung prüfen und in KUAL neu laden."
         },
+        orientation,
     );
 }
 
@@ -93,6 +111,9 @@ pub(crate) fn render(
     offline: bool,
     path: &str,
 ) -> Result<(), String> {
+    if cfg.orientation == Orientation::Landscape {
+        return render_landscape(cfg, tz, passages, fetched, offline, path, true);
+    }
     let mut c = canvas::Canvas::new(758, 1024);
     c.bold("Zugradar", 42, 60, 42.0, 15);
     c.train_icon(668, 56);
@@ -338,6 +359,257 @@ pub(crate) fn render(
     c.save(path)
 }
 
+pub(crate) fn render_landscape(
+    cfg: &Config,
+    tz: Tz,
+    passages: &[Passage],
+    fetched: DateTime<Utc>,
+    offline: bool,
+    path: &str,
+    rotate: bool,
+) -> Result<(), String> {
+    let mut c = canvas::Canvas::new(1024, 758);
+    c.bold("Zugradar", 42, 59, 42.0, 15);
+    c.train_icon(932, 47);
+    let subtitle = if cfg.label.is_empty() {
+        &cfg.name
+    } else {
+        &cfg.label
+    };
+    c.text(&short(subtitle, 35), 42, 98, 25.0, 80);
+    c.rect(42, 122, 940, 2, 60);
+    c.text("NÄCHSTE VORBEIFAHRT", 42, 173, 25.0, 35);
+    c.rect(540, 153, 2, 489, 170);
+    let now = Utc::now();
+    let upcoming: Vec<_> = passages
+        .iter()
+        .filter(|p| still_visible(p.at, now))
+        .collect();
+    let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
+    let stale = offline || now - fetched >= Duration::minutes(stale_after);
+    let mut displayed_brand = None;
+    if stale {
+        let label = if offline {
+            "Keine Verbindung"
+        } else {
+            "Daten veraltet"
+        };
+        let size = fit_text(&c, label, 42.0, 458.0);
+        c.bold(label, 42, 302, size, 20);
+        let detail = if cfg.automatic_refresh {
+            "Erneuter Versuch folgt automatisch."
+        } else {
+            "Bitte in KUAL neu laden."
+        };
+        let size = fit_text(&c, detail, 24.0, 458.0);
+        c.text(detail, 42, 350, size, 80);
+    } else if let Some(next) = upcoming.first() {
+        if let Some(brand) = branding::select(&next.line, &next.operator) {
+            let logo = brand.logo();
+            let height = 40;
+            let width = logo.width * height / logo.height;
+            if c.logo(logo.bytes, 500 - width as i32, 145, width, height)
+                .is_ok()
+            {
+                displayed_brand = Some(brand);
+            }
+        }
+        if next.at <= now {
+            let label = "Vorbeifahrt erwartet";
+            let size = fit_text(&c, label, 52.0, 458.0);
+            c.bold(label, 42, 302, size, 10);
+        } else {
+            let minutes = ((next.at - now).num_seconds() + 59) / 60;
+            let label = format!("{minutes} Min.");
+            let size = fit_text(&c, &label, 86.0, 404.0);
+            c.text("In", 42, 302, 40.0, 10);
+            c.bold(&label, 96, 302, size, 10);
+        }
+        let (line, _) = line_and_number(next);
+        c.rect(42, 337, 130, 72, 28);
+        let line_size = fit_text(&c, line, 40.0, 114.0);
+        let line_x = 107 - (c.text_width(line, line_size) / 2.0) as i32;
+        c.bold(line, line_x, 388, line_size, 250);
+        let (prefix, destination) = if next.destination.is_empty() {
+            ("Nächster Halt", &next.to)
+        } else {
+            ("Richtung", &next.destination)
+        };
+        c.text(prefix, 190, 360, 25.0, 80);
+        let destination = short(destination, 30);
+        let size = fit_text(&c, &destination, 33.0, 310.0);
+        c.text(&destination, 190, 399, size, 20);
+        let quality = if next.at <= now {
+            format!(
+                "Erwartet {} · {}",
+                next.at.with_timezone(&tz).format("%H:%M"),
+                quality_label(&next.quality)
+            )
+        } else {
+            quality_label(&next.quality).to_string()
+        };
+        let detail = match delay_label(next.delay_seconds) {
+            Some(delay) => format!("{quality} · {delay}"),
+            None => quality,
+        };
+        let size = fit_text(&c, &detail, 23.0, 458.0);
+        c.text(&detail, 42, 449, size, 80);
+        c.rect(64, 513, 408, 3, 80);
+        c.circle(64, 514, 7, 45);
+        c.circle(472, 514, 7, 45);
+        for i in 0..6 {
+            c.rect(267, 492 + i * 7, 3, 4, 80);
+        }
+        if now >= next.segment_departure && now <= next.at {
+            let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
+            let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
+            let x = (64.0 + (elapsed / total).clamp(0.0, 1.0) * 204.0) as i32;
+            c.rect(x - 43, 494, 86, 40, 28);
+            let marker = format!("{line} →");
+            let size = fit_text(&c, &marker, 20.0, 76.0);
+            let text_x = x - (c.text_width(&marker, size) / 2.0) as i32;
+            c.bold(&marker, text_x, 521, size, 250);
+        }
+        let origin = if next.origin.is_empty() {
+            &next.from
+        } else {
+            &next.origin
+        };
+        let destination = if next.destination.is_empty() {
+            &next.to
+        } else {
+            &next.destination
+        };
+        let origin = short(origin, 22);
+        let destination = short(destination, 22);
+        let left_size = fit_text(&c, &origin, 21.0, 210.0);
+        let right_size = fit_text(&c, &destination, 21.0, 210.0);
+        c.text(&origin, 42, 559, left_size, 55);
+        c.text_right(&destination, 500, 559, right_size, 55);
+    } else {
+        c.text("Keine Vorbeifahrt", 42, 302, 40.0, 20);
+        c.text("im Abfragezeitraum gefunden.", 42, 350, 24.0, 80);
+    }
+
+    let heading = if stale {
+        "LETZTE DATEN (VERALTET)"
+    } else {
+        "WEITERE VORBEIFAHRTEN"
+    };
+    c.text(heading, 575, 173, 24.0, 35);
+    let count = upcoming.len().saturating_sub(1).min(6);
+    for (i, p) in upcoming.iter().skip(1).take(6).enumerate() {
+        let y = 230 + i as i32 * 78;
+        let (line, _) = line_and_number(p);
+        let delay = delay_label(p.delay_seconds)
+            .map(|d| format!(" {d}"))
+            .unwrap_or_default();
+        let line_label = format!("{line}{delay}");
+        let destination = if p.destination.is_empty() {
+            format!("via {}", p.to)
+        } else {
+            p.destination.clone()
+        };
+        let destination = short(&destination, 22);
+        let dest_size = fit_text(&c, &destination, 25.0, 225.0);
+        let dest_width = c.text_width(&destination, dest_size);
+        let available = (982.0 - dest_width - 12.0 - 677.0).max(25.0);
+        let line_size = fit_text(&c, &line_label, 28.0, available);
+        c.text(
+            &p.at.with_timezone(&tz).format("%H:%M").to_string(),
+            575,
+            y,
+            28.0,
+            20,
+        );
+        c.bold(line, 677, y, line_size, 20);
+        let delay_x = 677 + c.text_width(line, line_size).ceil() as i32;
+        c.text(&delay, delay_x, y, line_size, 55);
+        c.text_right(&destination, 982, y, dest_size, 40);
+        if i + 1 < count {
+            c.rect(575, y + 22, 407, 1, 150);
+        }
+    }
+    c.rect(42, 652, 940, 2, 150);
+    let status = if stale { "Letzter Abruf" } else { "Datenstand" };
+    c.text(
+        &format!("{} {}", status, fetched.with_timezone(&tz).format("%H:%M")),
+        42,
+        697,
+        24.0,
+        85,
+    );
+    draw_landscape_power(&mut c);
+    let attribution = if displayed_brand == Some(Brand::Ice) {
+        "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors · ICE: CellarDoor85, CC BY-SA 3.0 DE"
+    } else {
+        "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors"
+    };
+    let size = fit_text(&c, attribution, 17.0, 940.0);
+    c.text(attribution, 42, 737, size, 85);
+    if rotate {
+        c.save_rotated(path)
+    } else {
+        c.save(path)
+    }
+}
+
+fn draw_landscape_power(c: &mut canvas::Canvas) {
+    let power = power::read();
+    let label = power
+        .percentage
+        .map(|p| format!("{p}%"))
+        .unwrap_or_default();
+    let x = 982 - c.text_width(&label, 24.0).ceil() as i32;
+    if power.percentage.is_some() {
+        c.text(&label, x, 697, 24.0, 85);
+    }
+    let right = if power.percentage.is_some() {
+        x - 9
+    } else {
+        982
+    };
+    let x = right - 30;
+    match (power.connected, power.percentage) {
+        (Some(true), _) => {
+            for (x0, y0, x1, y1) in [
+                (1, 683, 7, 683),
+                (1, 691, 7, 691),
+                (8, 679, 8, 695),
+                (8, 679, 16, 679),
+                (16, 679, 21, 682),
+                (21, 682, 23, 687),
+                (23, 687, 21, 692),
+                (21, 692, 16, 695),
+                (16, 695, 8, 695),
+                (23, 687, 29, 687),
+            ] {
+                c.line(x + x0, y0, x + x1, y1, 1, 85);
+            }
+        }
+        (Some(false), Some(percentage)) => {
+            for (x0, y0, x1, y1) in [
+                (3, 679, 23, 679),
+                (3, 695, 23, 695),
+                (1, 681, 1, 693),
+                (25, 681, 25, 693),
+                (2, 680, 3, 679),
+                (23, 679, 24, 680),
+                (2, 694, 3, 695),
+                (23, 695, 24, 694),
+                (28, 684, 28, 690),
+            ] {
+                c.line(x + x0, y0, x + x1, y1, 1, 85);
+            }
+            let fill = i32::from(percentage) * 18 / 100;
+            if fill > 0 {
+                c.rect(x + 4, 683, fill, 9, 85);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn draw(
     cfg: &Config,
     tz: Tz,
@@ -348,7 +620,7 @@ pub(crate) fn draw(
     let path = "/tmp/railwatch-screen.png";
     if let Err(e) = render(cfg, tz, passages, fetched, offline, path) {
         eprintln!("Bildfehler: {e}");
-        draw_message("Bildfehler", "Bitte in KUAL neu starten.");
+        draw_message_oriented("Bildfehler", "Bitte in KUAL neu starten.", cfg.orientation);
         return;
     }
     let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
@@ -390,5 +662,29 @@ mod tests {
         let label = "RE 1234567890 →";
         let size = fit_text(&c, label, 28.0, 109.0);
         assert!(c.text_width(label, size) <= 110.0);
+    }
+
+    #[test]
+    fn landscape_render_rotates_for_framebuffer() {
+        let cfg = crate::test_support::config(53.0, 8.0);
+        let mut passage = example_passage("RE 1", "1234");
+        passage.at = Utc::now() + Duration::minutes(4);
+        passage.segment_departure = Utc::now() - Duration::minutes(4);
+        let path =
+            std::env::temp_dir().join(format!("railwatch-landscape-{}.png", std::process::id()));
+        render_landscape(
+            &cfg,
+            chrono_tz::Europe::Berlin,
+            &[passage],
+            Utc::now(),
+            false,
+            path.to_str().unwrap(),
+            true,
+        )
+        .unwrap();
+        let decoder = png::Decoder::new(std::fs::File::open(&path).unwrap());
+        let reader = decoder.read_info().unwrap();
+        assert_eq!((reader.info().width, reader.info().height), (758, 1024));
+        std::fs::remove_file(path).unwrap();
     }
 }

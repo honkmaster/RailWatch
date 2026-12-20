@@ -8,7 +8,11 @@ dashboard and does not use the Kindle browser.
 
 ![Railwatch dashboard preview with synthetic train data](docs/preview.png)
 
-The preview uses synthetic data and a public example location.
+Landscape layout:
+
+![Landscape dashboard preview with synthetic train data](docs/landscape-preview.png)
+
+The previews use synthetic data and a public example location.
 
 ## Prerequisites and risks
 
@@ -49,7 +53,8 @@ and check that private files are not tracked before publishing.
   "timezone": "Europe/Berlin",
   "label": "Beispielstandort",
   "contact_email": "",
-  "automatic_refresh": false
+  "automatic_refresh": false,
+  "orientation": "portrait"
 }
 ```
 
@@ -58,6 +63,14 @@ probe. It is included in the HTTP User-Agent sent to Transitous so its
 operators can contact the person responsible for the requests. Do not commit
 your private configuration. Existing installations must add this field to
 their Kindle configuration before upgrading.
+
+Set `"orientation"` to `"landscape"` for the six-row landscape layout, or
+`"portrait"` for the original layout. If omitted, it defaults to portrait, so
+existing configurations continue to work. Edit `documents/railwatch.json` on
+the Kindle (or edit `config.local.json` and explicitly run `just deploy-config`)
+and restart Railwatch. Landscape rotates Railwatch's image, not the Kindle's
+system display; turn the Kindle counterclockwise to view it. If the exit icon 
+does not respond, use the physical power button or the KUAL stop action.
 
 ## Install / launch
 

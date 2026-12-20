@@ -3,7 +3,7 @@ use chrono_tz::Tz;
 use std::{env, thread, time};
 
 use crate::cache::{load_snapshot, save_snapshot};
-use crate::dashboard::{draw, draw_error, draw_message};
+use crate::dashboard::{draw, draw_error, draw_message, draw_message_oriented};
 use crate::model::Config;
 use crate::preview::render_preview;
 use crate::schedule::{poll_interval, still_visible};
@@ -70,9 +70,13 @@ pub(crate) fn run() {
         .parse::<Tz>()
         .unwrap_or(chrono_tz::Europe::Berlin);
     if !probe {
-        touch::enable();
+        touch::enable(config.orientation == crate::model::Orientation::Landscape);
         thread::sleep(time::Duration::from_secs(3));
-        draw_message("Daten werden geladen", "Bitte einen Moment warten.");
+        draw_message_oriented(
+            "Daten werden geladen",
+            "Bitte einen Moment warten.",
+            config.orientation,
+        );
     }
     let mut provider = Transitous::default();
     let initial = provider.fetch(&config, probe);
@@ -112,7 +116,11 @@ pub(crate) fn run() {
                 && error.status != Some(429)
             {
                 eprintln!("{}", error.message);
-                draw_message("Anfrage fehlgeschlagen", "Bitte das Railwatch-Log prüfen.");
+                draw_message_oriented(
+                    "Anfrage fehlgeschlagen",
+                    "Bitte das Railwatch-Log prüfen.",
+                    config.orientation,
+                );
                 return;
             }
             (load_snapshot(&config), true, 1, error.retry_after)
@@ -122,7 +130,11 @@ pub(crate) fn run() {
         if let Some(ref current) = snapshot {
             draw(&config, tz, &current.passages, current.fetched_at, offline);
         } else {
-            draw_error("Keine gespeicherten Daten.", config.automatic_refresh);
+            draw_error(
+                "Keine gespeicherten Daten.",
+                config.automatic_refresh,
+                config.orientation,
+            );
         }
         if !config.automatic_refresh {
             if offline
@@ -198,7 +210,11 @@ pub(crate) fn run() {
                     && error.status != Some(408)
                     && error.status != Some(429)
                 {
-                    draw_message("Anfrage fehlgeschlagen", "Bitte das Railwatch-Log prüfen.");
+                    draw_message_oriented(
+                        "Anfrage fehlgeschlagen",
+                        "Bitte das Railwatch-Log prüfen.",
+                        config.orientation,
+                    );
                     break;
                 }
             }

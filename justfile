@@ -31,6 +31,10 @@ check: lint test
 preview:
     cargo run --release -- --preview
 
+# Render the landscape dashboard preview.
+preview-landscape:
+    cargo run --release -- --preview --landscape
+
 # Preview the NordWestBahn operator logo.
 preview-nwb:
     cargo run --release -- --preview --nwb

@@ -122,7 +122,7 @@ mod device {
             unsafe { libc::ioctl(self.file.as_raw_fd(), 0x40044590u32 as _, 1 as libc::c_int) == 0 }
         }
 
-        fn event(&mut self, kind: u16, code: u16, value: i32) -> bool {
+        fn event(&mut self, kind: u16, code: u16, value: i32, landscape: bool) -> bool {
             if kind == EV_KEY && code == BTN_TOUCH {
                 if value == 0 {
                     self.down = false;
@@ -147,7 +147,7 @@ mod device {
                 if let (Some(x), Some(y)) = (self.x, self.y) {
                     let nx = (x - self.x_range.0) as f64 / (self.x_range.1 - self.x_range.0) as f64;
                     let ny = (y - self.y_range.0) as f64 / (self.y_range.1 - self.y_range.0) as f64;
-                    return super::in_exit_region(nx, ny);
+                    return super::in_exit_region_oriented(nx, ny, landscape);
                 }
             }
             false
@@ -170,8 +170,8 @@ mod device {
         }
     }
 
-    pub fn spawn() {
-        thread::spawn(|| {
+    pub fn spawn(landscape: bool) {
+        thread::spawn(move || {
             // Let the launch tap and Kindle's screen transition finish first.
             thread::sleep(Duration::from_secs(5));
             let mut devices: Vec<_> = (0..32)
@@ -242,7 +242,7 @@ mod device {
                                 event[i + 6],
                                 event[i + 7],
                             ]);
-                            if device.event(kind, code, value) {
+                            if device.event(kind, code, value, landscape) {
                                 eprintln!("Exit requested by touchscreen.");
                                 std::process::exit(0);
                             }
@@ -282,9 +282,20 @@ fn in_exit_region(x: f64, y: f64) -> bool {
     (0.84..=1.0).contains(&x) && (0.0..=0.14).contains(&y)
 }
 
-pub fn enable() {
+#[cfg(any(target_os = "linux", test))]
+fn in_exit_region_oriented(x: f64, y: f64, landscape: bool) -> bool {
+    if landscape {
+        in_exit_region(y, 1.0 - x)
+    } else {
+        in_exit_region(x, y)
+    }
+}
+
+pub fn enable(landscape: bool) {
     #[cfg(target_os = "linux")]
-    device::spawn();
+    device::spawn(landscape);
+    #[cfg(not(target_os = "linux"))]
+    let _ = landscape;
 }
 
 #[cfg(test)]
@@ -296,5 +307,12 @@ mod tests {
         assert!(in_exit_region(0.94, 0.12));
         assert!(!in_exit_region(0.5, 0.05));
         assert!(!in_exit_region(0.94, 0.5));
+    }
+
+    #[test]
+    fn landscape_exit_uses_rotated_coordinates() {
+        assert!(in_exit_region_oriented(0.95, 0.94, true));
+        assert!(!in_exit_region_oriented(0.05, 0.94, true));
+        assert!(!in_exit_region_oriented(0.95, 0.2, true));
     }
 }

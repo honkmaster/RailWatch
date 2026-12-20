@@ -1,6 +1,6 @@
 use chrono::{Duration, Utc};
 
-use crate::dashboard::render;
+use crate::dashboard::{render, render_landscape};
 use crate::model::{Config, Passage};
 
 pub(crate) fn render_preview(args: &[String]) {
@@ -12,6 +12,9 @@ pub(crate) fn render_preview(args: &[String]) {
         ("Bremen-Vegesack", "Verden (Aller)", "Bremen Hbf", "RS 1"),
         ("Bremerhaven-Lehe", "Hannover Hbf", "Bremen Hbf", "RE 8"),
         ("Oldenburg Hbf", "Bremen Hbf", "Bremen Hbf", "RS 3"),
+        ("Hannover Hbf", "Norddeich Mole", "Bremen Hbf", "RE 1"),
+        ("Bremen-Vegesack", "Verden (Aller)", "Bremen Hbf", "RS 1"),
+        ("Hannover Hbf", "Bremerhaven-Lehe", "Bremen Hbf", "RE 8"),
     ];
     let passages: Vec<Passage> = sample
         .iter()
@@ -35,7 +38,7 @@ pub(crate) fn render_preview(args: &[String]) {
             } else {
                 line.into()
             },
-            train: ["23456", "83389", "44211", "83401"][i].into(),
+            train: (23456 + i).to_string(),
             operator: if i == 0 && !args.iter().any(|arg| arg == "--nwb") {
                 "DB Regio AG".into()
             } else {
@@ -47,18 +50,37 @@ pub(crate) fn render_preview(args: &[String]) {
             from: from.into(),
             to: to.into(),
             quality: "Echtzeitprognose".into(),
-            delay_seconds: Some(300),
+            delay_seconds: if i == 0 { Some(300) } else { None },
             distance: 173.0,
         })
         .collect();
-    render(
-        &cfg,
-        chrono_tz::Europe::Berlin,
-        &passages,
-        now,
-        false,
-        "preview.png",
-    )
-    .expect("preview");
-    println!("Wrote preview.png (synthetic sample data)");
+    if args.iter().any(|arg| arg == "--landscape") {
+        let path = if args.iter().any(|arg| arg == "--nwb") {
+            "landscape-preview-wide-logo.png"
+        } else {
+            "landscape-preview.png"
+        };
+        render_landscape(
+            &cfg,
+            chrono_tz::Europe::Berlin,
+            &passages,
+            now,
+            false,
+            path,
+            false,
+        )
+        .expect("landscape preview");
+        println!("Wrote {path} (synthetic sample data)");
+    } else {
+        render(
+            &cfg,
+            chrono_tz::Europe::Berlin,
+            &passages,
+            now,
+            false,
+            "preview.png",
+        )
+        .expect("preview");
+        println!("Wrote preview.png (synthetic sample data)");
+    }
 }
