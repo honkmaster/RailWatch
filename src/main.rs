@@ -1,12 +1,16 @@
 use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Tz;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{env, process::Command, thread, time};
+use std::{collections::HashMap, env, io::Read, process::Command, thread, time};
 mod canvas;
+mod touch;
 
 const FBINK: &str = "/mnt/us/libkh/bin/fbink";
 const API: &str = "https://api.transitous.org/api/v6/map/trips";
+const CACHE: &str = "/mnt/us/extensions/Railwatch/cache.json";
+const USER_AGENT: &str = concat!("Railwatch/", env!("CARGO_PKG_VERSION"), " (Kindle; mailto:contact@example.org)");
+const PASSAGE_GRACE_SECONDS: i64 = 120;
 
 #[derive(Deserialize)]
 struct Config {
@@ -18,12 +22,15 @@ struct Config {
     timezone: String,
     #[serde(default)]
     label: String,
+    #[serde(default)]
+    automatic_refresh: bool,
 }
 
 fn default_timezone() -> String {
     "Europe/Berlin".into()
 }
 
+#[derive(Serialize, Deserialize)]
 struct Passage {
     at: DateTime<Utc>,
     segment_departure: DateTime<Utc>,
@@ -35,8 +42,47 @@ struct Passage {
     origin: String,
     from: String,
     to: String,
-    quality: &'static str,
+    quality: String,
     distance: f64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    version: u8,
+    latitude: f64,
+    longitude: f64,
+    fetched_at: DateTime<Utc>,
+    passages: Vec<Passage>,
+}
+
+fn save_snapshot(cfg: &Config, passages: Vec<Passage>, fetched_at: DateTime<Utc>) -> Snapshot {
+    let snapshot = Snapshot {
+        version: 1,
+        latitude: cfg.latitude,
+        longitude: cfg.longitude,
+        fetched_at,
+        passages,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&snapshot) {
+        let temporary = format!("{CACHE}.tmp");
+        if std::fs::write(&temporary, bytes).is_ok() {
+            let _ = std::fs::rename(temporary, CACHE);
+        }
+    }
+    snapshot
+}
+
+fn load_snapshot(cfg: &Config) -> Option<Snapshot> {
+    let bytes = std::fs::read(CACHE).ok()?;
+    let snapshot: Snapshot = serde_json::from_slice(&bytes).ok()?;
+    if snapshot.version != 1
+        || snapshot.latitude != cfg.latitude
+        || snapshot.longitude != cfg.longitude
+        || snapshot.fetched_at > Utc::now() + Duration::minutes(5)
+    {
+        return None;
+    }
+    Some(snapshot)
 }
 
 fn value_string(v: Option<&Value>) -> String {
@@ -74,8 +120,8 @@ fn decode_polyline(encoded: &str) -> Vec<(f64, f64)> {
         for value in &mut values {
             let (mut result, mut shift) = (0i64, 0);
             loop {
-                if index >= bytes.len() {
-                    return points;
+                if index >= bytes.len() || shift >= 60 || !(63..=126).contains(&bytes[index]) {
+                    return Vec::new();
                 }
                 let byte = (bytes[index] as i64) - 63;
                 index += 1;
@@ -87,9 +133,13 @@ fn decode_polyline(encoded: &str) -> Vec<(f64, f64)> {
             }
             *value = if result & 1 != 0 { !(result >> 1) } else { result >> 1 };
         }
-        lat += values[0];
-        lon += values[1];
-        points.push((lat as f64 / 100_000.0, lon as f64 / 100_000.0));
+        lat = match lat.checked_add(values[0]) { Some(v) => v, None => return Vec::new() };
+        lon = match lon.checked_add(values[1]) { Some(v) => v, None => return Vec::new() };
+        let point = (lat as f64 / 100_000.0, lon as f64 / 100_000.0);
+        if !(-90.0..=90.0).contains(&point.0) || !(-180.0..=180.0).contains(&point.1) {
+            return Vec::new();
+        }
+        points.push(point);
     }
     points
 }
@@ -99,6 +149,7 @@ fn meters(a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dlat, dlon) = ((b.0 - a.0).to_radians(), (b.1 - a.1).to_radians());
     let h = (dlat / 2.0).sin().powi(2)
         + lat1.cos() * lat2.cos() * (dlon / 2.0).sin().powi(2);
+    let h = h.clamp(0.0, 1.0);
     6_371_000.0 * 2.0 * h.sqrt().atan2((1.0 - h).sqrt())
 }
 
@@ -120,8 +171,7 @@ fn project(point: (f64, f64), a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
 
 fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
     let mode = value_string(segment.get("mode")).to_ascii_uppercase();
-    if !mode.is_empty()
-        && !["RAIL", "TRAIN", "SUBURBAN", "REGIONAL", "LONG_DISTANCE"]
+    if !["RAIL", "TRAIN", "SUBURBAN", "REGIONAL", "LONG_DISTANCE"]
             .iter()
             .any(|allowed| mode.contains(allowed))
     {
@@ -152,9 +202,9 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
     let scheduled_end = timestamp(segment.get("scheduledArrival"));
     let realtime = segment.get("realTime").and_then(Value::as_bool) == Some(true);
     let (start, end, quality) = match (predicted_start, predicted_end) {
-        (Some(a), Some(b)) if realtime && b > a => (a, b, "Echtzeit-Schätzung"),
+        (Some(a), Some(b)) if realtime && b > a && total / (b - a).num_seconds() as f64 <= 125.0 => (a, b, "Echtzeit-Schätzung"),
         _ => match (scheduled_start, scheduled_end) {
-            (Some(a), Some(b)) if b > a => (a, b, "Fahrplan-Schätzung"),
+            (Some(a), Some(b)) if b > a && total / (b - a).num_seconds() as f64 <= 125.0 => (a, b, "Fahrplan-Schätzung"),
             _ => return None,
         },
     };
@@ -187,7 +237,7 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
         origin: String::new(),
         from: value_string(field(segment, &["from", "name"])),
         to: value_string(field(segment, &["to", "name"])),
-        quality,
+        quality: quality.into(),
         distance: nearest,
     })
 }
@@ -202,7 +252,57 @@ impl IfEmpty for String {
     }
 }
 
-fn transitous(cfg: &Config) -> Result<Vec<Passage>, String> {
+#[derive(Clone)]
+struct TripDetails {
+    origin: String,
+    destination: String,
+    operator: String,
+    train: String,
+    fetched: DateTime<Utc>,
+}
+
+struct FetchError {
+    message: String,
+    retry_after: Option<time::Duration>,
+    status: Option<u16>,
+}
+
+impl From<String> for FetchError {
+    fn from(message: String) -> Self {
+        Self { message, retry_after: None, status: None }
+    }
+}
+
+fn fetch_error(error: ureq::Error) -> FetchError {
+    let retry_after = match &error {
+        ureq::Error::Status(_, response) => response.header("Retry-After").and_then(|value| {
+            value.parse::<u64>().ok().map(time::Duration::from_secs).or_else(|| {
+                DateTime::parse_from_rfc2822(value).ok().map(|when| {
+                    time::Duration::from_secs((when.with_timezone(&Utc) - Utc::now()).num_seconds().max(0) as u64)
+                })
+            })
+        }),
+        _ => None,
+    };
+    let status = match &error { ureq::Error::Status(code, _) => Some(*code), _ => None };
+    FetchError { message: format!("Datenabruf fehlgeschlagen: {error}"), retry_after, status }
+}
+
+fn poll_interval(next: Option<DateTime<Utc>>, now: DateTime<Utc>) -> time::Duration {
+    let seconds = next.map(|at| (at - now).num_seconds().max(0));
+    time::Duration::from_secs(match seconds {
+        Some(s) if s <= 5 * 60 => 60,
+        Some(s) if s <= 15 * 60 => 120,
+        Some(s) if s <= 60 * 60 => 300,
+        _ => 900,
+    })
+}
+
+fn still_visible(at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    at >= now - Duration::seconds(PASSAGE_GRACE_SECONDS)
+}
+
+fn transitous(cfg: &Config, details: &mut HashMap<String, TripDetails>) -> Result<Vec<Passage>, FetchError> {
     let now = Utc::now();
     let start = now - Duration::minutes(20);
     let end = now + Duration::minutes(120);
@@ -210,19 +310,25 @@ fn transitous(cfg: &Config) -> Result<Vec<Passage>, String> {
     let min = format!("{:.5},{:.5}", cfg.latitude - pad, cfg.longitude + pad);
     let max = format!("{:.5},{:.5}", cfg.latitude + pad, cfg.longitude - pad);
     let body = ureq::get(API)
-        .set("User-Agent", "Railwatch/0.1 (Kindle PW2 personal dashboard)")
+        .set("User-Agent", USER_AGENT)
         .query("min", &min)
         .query("max", &max)
         .query("zoom", "13")
         .query("startTime", &start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
         .query("endTime", &end.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
         .query("precision", "5")
+        .timeout(time::Duration::from_secs(20))
         .call()
-        .map_err(|e| format!("Datenabruf fehlgeschlagen: {e}"))?
-        .into_string()
+        .map_err(fetch_error)?
+        .into_reader();
+    let mut buffer = Vec::new();
+    body.take(10_000_001).read_to_end(&mut buffer)
         .map_err(|e| format!("Antwort konnte nicht gelesen werden: {e}"))?;
+    if buffer.len() > 10_000_000 {
+        return Err(String::from("Transitous-Antwort zu gross.").into());
+    }
     let data: Value =
-        serde_json::from_str(&body).map_err(|e| format!("Ungültige Transitous-Antwort: {e}"))?;
+        serde_json::from_slice(&buffer).map_err(|e| format!("Ungültige Transitous-Antwort: {e}"))?;
     let segments = data
         .as_array()
         .or_else(|| data.get("trips").and_then(Value::as_array))
@@ -231,7 +337,7 @@ fn transitous(cfg: &Config) -> Result<Vec<Passage>, String> {
     let mut passages: Vec<_> = segments
         .iter()
         .filter_map(|s| make_passage(s, cfg))
-        .filter(|p| p.at >= now - Duration::minutes(5))
+        .filter(|p| still_visible(p.at, now) && p.at <= end)
         .collect();
     if std::env::args().any(|a| a == "--probe") {
         eprintln!("{} segments returned", segments.len());
@@ -242,19 +348,32 @@ fn transitous(cfg: &Config) -> Result<Vec<Passage>, String> {
     }
     passages.sort_by_key(|p| p.at);
     passages.dedup_by(|a, b| {
-        a.line == b.line
+        !a.trip_id.is_empty() && a.trip_id == b.trip_id
             && a.from == b.from
             && a.to == b.to
             && (a.at - b.at).num_minutes().abs() < 2
     });
+    details.retain(|_, entry| now - entry.fetched < Duration::hours(6));
     for passage in passages.iter_mut().take(4) {
         if passage.trip_id.is_empty() { continue; }
+        if let Some(entry) = details.get(&passage.trip_id) {
+            passage.origin = entry.origin.clone();
+            passage.destination = entry.destination.clone();
+            passage.operator = entry.operator.clone();
+            passage.train = entry.train.clone();
+            continue;
+        }
         let response = ureq::get("https://api.transitous.org/api/v6/trip")
-            .set("User-Agent", "Railwatch/0.1 (Kindle PW2 personal dashboard)")
+            .set("User-Agent", USER_AGENT)
             .timeout(time::Duration::from_secs(8))
             .query("tripId", &passage.trip_id)
             .call();
-        if let Ok(response) = response {
+        let response = match response {
+            Ok(response) => response,
+            Err(error @ ureq::Error::Status(429 | 503, _)) => return Err(fetch_error(error)),
+            Err(_) => continue,
+        };
+        {
             if let Ok(body) = response.into_string() {
                 if let Ok(detail) = serde_json::from_str::<Value>(&body) {
                     if let Some(leg) = detail.get("legs").and_then(Value::as_array).and_then(|legs| legs.first()) {
@@ -265,6 +384,11 @@ fn transitous(cfg: &Config) -> Result<Vec<Passage>, String> {
                         passage.operator = value_string(leg.get("agencyName"));
                         passage.train = value_string(leg.get("tripShortName"));
                         passage.origin = value_string(field(leg, &["from", "name"]));
+                        if details.len() >= 256 { details.clear(); }
+                        details.insert(passage.trip_id.clone(), TripDetails {
+                            origin: passage.origin.clone(), destination: passage.destination.clone(),
+                            operator: passage.operator.clone(), train: passage.train.clone(), fetched: now,
+                        });
                     }
                 }
             }
@@ -273,16 +397,22 @@ fn transitous(cfg: &Config) -> Result<Vec<Passage>, String> {
     Ok(passages)
 }
 
-fn fbink(args: &[&str], text: &str) {
-    let mut command = Command::new(FBINK);
-    command.args(args).arg(text);
-    let _ = command.status();
+fn draw_message(title: &str, detail: &str) {
+    let mut c = canvas::Canvas::new(758, 1024);
+    c.bold("Zugradar", 42, 60, 42.0, 15);
+    c.train_icon(680, 23);
+    c.rect(42, 130, 674, 2, 60);
+    c.bold(title, 42, 245, 42.0, 20);
+    c.text(detail, 42, 305, 24.0, 75);
+    let path = "/tmp/railwatch-screen.png";
+    if c.save(path).is_ok() {
+        let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
+    }
 }
 
 fn draw_error(message: &str) {
-    fbink(&["-c"], "ZUGRADAR\n\nDaten nicht verfuegbar");
-    fbink(&["-x", "3", "-y", "6"], message);
-    fbink(&["-x", "3", "-y", "12"], "Bitte WLAN pruefen und erneut starten.");
+    eprintln!("{message}");
+    draw_message("Daten nicht verfügbar", "WLAN prüfen und in KUAL neu laden.");
 }
 
 fn short(text: &str, max: usize) -> String {
@@ -294,7 +424,7 @@ fn short(text: &str, max: usize) -> String {
     }
 }
 
-fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, path: &str) -> Result<(), String> {
+fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, offline: bool, path: &str) -> Result<(), String> {
     let mut c = canvas::Canvas::new(758, 1024);
     c.bold("Zugradar", 42, 60, 42.0, 15);
     c.train_icon(680, 23);
@@ -306,10 +436,20 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, pa
     c.text(&short(&subtitle, 35), 42, 104, 27.0, 80);
     c.rect(42, 130, 674, 2, 60);
     c.text("NÄCHSTE VORBEIFAHRT", 42, 178, 26.0, 20);
-    let upcoming: Vec<_> = passages.iter().filter(|p| p.at >= Utc::now()).collect();
-    if let Some(next) = upcoming.first() {
-        let mins = ((next.at - Utc::now()).num_seconds().max(0) + 59) / 60;
-        c.bold(&format!("In {mins} Min."), 42, 275, 80.0, 10);
+    let display_now = Utc::now();
+    let upcoming: Vec<_> = passages.iter().filter(|p| still_visible(p.at, display_now)).collect();
+    let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
+    let stale = offline || Utc::now() - fetched >= Duration::minutes(stale_after);
+    if stale {
+        c.bold(if offline { "Keine Verbindung" } else { "Daten veraltet" }, 42, 250, 48.0, 20);
+        c.text("Bitte in KUAL neu laden.", 42, 300, 27.0, 80);
+    } else if let Some(next) = upcoming.first() {
+        let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
+        if next.at <= display_now {
+            c.bold("Evtl. jetzt", 42, 275, 72.0, 10);
+        } else {
+            c.bold(&format!("In {mins} Min."), 42, 275, 80.0, 10);
+        }
         c.rect(42, 298, 125, 68, 28);
         let line = short(&next.line, 8);
         let line_x = 104 - (c.text_width(&line, 28.0) / 2.0) as i32;
@@ -317,7 +457,12 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, pa
         let direction = if next.destination.is_empty() { &next.to } else { &next.destination };
         let prefix = if next.destination.is_empty() { "Nächster Halt: " } else { "Richtung " };
         c.text(&format!("{}{}", prefix, short(direction, 22)), 184, 325, 29.0, 20);
-        c.text(next.quality, 184, 358, 23.0, 85);
+        let quality = if next.at <= display_now {
+            format!("Erwartet {} · Schätzung", next.at.with_timezone(&tz).format("%H:%M"))
+        } else {
+            next.quality.clone()
+        };
+        c.text(&quality, 184, 358, 23.0, 85);
         c.text(&short(&cfg.name, 18), 320, 413, 20.0, 35);
         c.rect(66, 442, 628, 3, 35);
         c.circle(66, 443, 7, 35);
@@ -337,12 +482,13 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, pa
         let destination = if next.destination.is_empty() { &next.to } else { &next.destination };
         c.text(&short(origin, 22), 66, 482, 22.0, 50);
         c.text_right(&short(destination, 22), 694, 482, 22.0, 50);
+        c.text(&format!("Anzeige {} · Schätzung", Utc::now().with_timezone(&tz).format("%H:%M")), 42, 525, 18.0, 85);
     } else {
         c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
         c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
     }
     c.rect(42, 553, 674, 2, 60);
-    c.text("WEITERE ZÜGE", 42, 603, 26.0, 20);
+    c.text(if stale { "LETZTE DATEN (VERALTET)" } else { "WEITERE ZÜGE" }, 42, 603, 26.0, 20);
     for (i, p) in upcoming.iter().skip(1).take(3).enumerate() {
         let local = p.at.with_timezone(&tz);
         let y = 665 + i as i32 * 82;
@@ -351,14 +497,16 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, pa
         c.text_right(&short(&destination, 22), 716, y, 29.0, 20);
         c.rect(42, y + 28, 674, 1, 150);
     }
-    c.text(&format!("Datenstand {}", fetched.with_timezone(&tz).format("%H:%M")), 42, 952, 21.0, 85);
+    let age = Utc::now() - fetched;
+    let status = if offline || age >= Duration::minutes(stale_after) { "Letzter Abruf" } else { "Datenstand" };
+    c.text(&format!("{} {}", status, fetched.with_timezone(&tz).format("%H:%M")), 42, 952, 21.0, 85);
     c.text_right("Zeit und Position geschätzt", 716, 952, 21.0, 85);
     c.save(path)
 }
 
-fn draw(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>) {
+fn draw(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, offline: bool) {
     let path = "/tmp/railwatch-screen.png";
-    if let Err(e) = render(cfg, tz, passages, fetched, path) {
+    if let Err(e) = render(cfg, tz, passages, fetched, offline, path) {
         draw_error(&format!("Bildfehler: {e}"));
         return;
     }
@@ -382,10 +530,10 @@ fn main() {
             origin: "Oldenburg Hbf".into(),
             from: "Wüsting".into(),
             to: (*to).into(),
-            quality: "Echtzeit-Schätzung",
+            quality: "Echtzeit-Schätzung".into(),
             distance: 173.0,
         }).collect();
-        render(&cfg, chrono_tz::Europe::Berlin, &passages, now, "preview.png").expect("preview");
+        render(&cfg, chrono_tz::Europe::Berlin, &passages, now, false, "preview.png").expect("preview");
         println!("Wrote preview.png (synthetic sample data)");
         return;
     }
@@ -416,23 +564,212 @@ fn main() {
         return;
     }
     let tz = config.timezone.parse::<Tz>().unwrap_or(chrono_tz::Europe::Berlin);
-    match transitous(&config) {
-        Ok(passages) if probe => {
-            println!("{} candidate passages", passages.len());
-            for p in passages.iter().take(10) {
-                println!("{} {} {} -> {} | trip: {} -> {} ({}, {:.0} m)", p.at.with_timezone(&tz), p.line, p.from, p.to, p.origin, p.destination, p.quality, p.distance);
-            }
-        }
-        Ok(passages) => {
-            thread::sleep(time::Duration::from_secs(3));
-            let fetched_at = Utc::now();
-            loop {
-                draw(&config, tz, &passages, fetched_at);
-                if Utc::now() - fetched_at >= Duration::minutes(10) { break; }
-                thread::sleep(time::Duration::from_secs(60));
-            }
-        }
-        Err(e) if probe => eprintln!("{e}"),
-        Err(e) => draw_error(&e),
+    if !probe {
+        touch::enable();
+        thread::sleep(time::Duration::from_secs(3));
+        draw_message("Daten werden geladen", "Bitte einen Moment warten.");
     }
+    let mut details = HashMap::new();
+    let initial = transitous(&config, &mut details);
+    if probe {
+        match initial {
+            Ok(passages) => {
+                println!("{} candidate passages", passages.len());
+                for p in passages.iter().take(10) {
+                    println!("{} {} {} -> {} | trip: {} -> {} ({}, {:.0} m)", p.at.with_timezone(&tz), p.line, p.from, p.to, p.origin, p.destination, p.quality, p.distance);
+                }
+            }
+            Err(error) => eprintln!("{}", error.message),
+        }
+        return;
+    }
+    let (mut snapshot, mut offline, mut failures, mut retry_delay) = match initial {
+        Ok(passages) => (Some(save_snapshot(&config, passages, Utc::now())), false, 0u32, None),
+        Err(error) => {
+            eprintln!("{}", error.message);
+            if matches!(error.status, Some(400..=499)) && error.status != Some(408) && error.status != Some(429) {
+                draw_error(&error.message);
+                return;
+            }
+            (load_snapshot(&config), true, 1, error.retry_after)
+        }
+    };
+    loop {
+        if let Some(ref current) = snapshot {
+            draw(&config, tz, &current.passages, current.fetched_at, offline);
+        } else {
+            draw_error("Keine gespeicherten Daten.");
+        }
+        if !config.automatic_refresh {
+            if offline || snapshot.as_ref().map(|s| Utc::now() - s.fetched_at >= Duration::minutes(10)).unwrap_or(true) {
+                // Keep the stale/error screen visible without further network or redraws.
+                // The touch listener or KUAL stop action can still terminate the process.
+                loop { thread::sleep(time::Duration::from_secs(3600)); }
+            }
+            thread::sleep(time::Duration::from_secs(300));
+            continue;
+        }
+        let next = snapshot.as_ref().and_then(|s| s.passages.iter().find(|p| still_visible(p.at, Utc::now())).map(|p| p.at));
+        let delay = if failures == 0 {
+            poll_interval(next, Utc::now())
+        } else {
+            let base = time::Duration::from_secs((60u64 << failures.saturating_sub(1).min(4)).min(900));
+            let jitter = time::Duration::from_secs((Utc::now().timestamp_subsec_nanos() % 16) as u64);
+            base.saturating_add(jitter).max(retry_delay.unwrap_or_default())
+        };
+        let started = time::Instant::now();
+        while started.elapsed() < delay {
+            let remaining = delay.saturating_sub(started.elapsed());
+            let display_interval = if offline {
+                remaining
+            } else {
+                let nearest = snapshot.as_ref().and_then(|s| s.passages.iter().find(|p| still_visible(p.at, Utc::now())).map(|p| p.at));
+                match nearest {
+                    Some(at) if at - Utc::now() <= Duration::minutes(15) => time::Duration::from_secs(60),
+                    _ => time::Duration::from_secs(300),
+                }
+            };
+            thread::sleep(remaining.min(display_interval));
+            if started.elapsed() < delay {
+                if let Some(ref current) = snapshot {
+                    draw(&config, tz, &current.passages, current.fetched_at, offline);
+                }
+            }
+        }
+        match transitous(&config, &mut details) {
+            Ok(passages) => {
+                snapshot = Some(save_snapshot(&config, passages, Utc::now()));
+                failures = 0;
+                retry_delay = None;
+                offline = false;
+            }
+            Err(error) => {
+                eprintln!("{}", error.message);
+                offline = true;
+                failures = failures.saturating_add(1);
+                retry_delay = error.retry_after;
+                if matches!(error.status, Some(400..=499)) && error.status != Some(408) && error.status != Some(429) {
+                    if let Some(ref current) = snapshot {
+                        draw(&config, tz, &current.passages, current.fetched_at, true);
+                    } else {
+                        draw_error(&error.message);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn config(lat: f64, lon: f64) -> Config {
+        Config { version: 1, name: "Test".into(), latitude: lat, longitude: lon,
+            timezone: "Europe/Berlin".into(), label: String::new(), automatic_refresh: false }
+    }
+
+    fn line(points: &[(i64, i64)]) -> String {
+        let mut output = String::new();
+        let (mut lat, mut lon) = (0, 0);
+        for &(next_lat, next_lon) in points {
+            for mut delta in [next_lat - lat, next_lon - lon] {
+                delta = if delta < 0 { !(delta << 1) } else { delta << 1 };
+                while delta >= 0x20 {
+                    output.push(char::from_u32(((delta & 0x1f) | 0x20) as u32 + 63).unwrap());
+                    delta >>= 5;
+                }
+                output.push(char::from_u32(delta as u32 + 63).unwrap());
+            }
+            lat = next_lat;
+            lon = next_lon;
+        }
+        output
+    }
+
+    #[test]
+    fn decodes_known_polyline() {
+        let points = decode_polyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@");
+        assert_eq!(points, vec![(38.5, -120.2), (40.7, -120.95), (43.252, -126.453)]);
+    }
+
+    #[test]
+    fn rejects_truncated_and_invalid_polylines() {
+        assert!(decode_polyline("_p~iF~ps|").is_empty());
+        assert!(decode_polyline("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~").is_empty());
+        assert!(decode_polyline("!!").is_empty());
+    }
+
+    #[test]
+    fn projects_to_middle_of_segment() {
+        let (distance, fraction) = project((53.0001, 8.005), (53.0, 8.0), (53.0, 8.01));
+        assert!((distance - 11.1).abs() < 1.0);
+        assert!((fraction - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn rejects_bus_and_impossible_times() {
+        let mut segment = json!({
+            "mode": "BUS",
+            "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+            "departure": "2026-12-19T23:00:00Z",
+            "arrival": "2026-12-19T23:00:00Z",
+            "scheduledDeparture": "2026-12-19T23:00:00Z",
+            "scheduledArrival": "2026-12-19T23:00:00Z",
+            "realTime": true
+        });
+        assert!(make_passage(&segment, &config(38.5, -120.2)).is_none());
+        segment["mode"] = json!("SUBURBAN");
+        assert!(make_passage(&segment, &config(38.5, -120.2)).is_none());
+    }
+
+    #[test]
+    fn interpolates_and_falls_back_to_schedule() {
+        let segment = json!({
+            "mode": "SUBURBAN",
+            "polyline": line(&[(5_300_000, 800_000), (5_300_000, 801_000)]),
+            "departure": "2026-12-19T23:00:00Z",
+            "arrival": "2026-12-19T23:00:00Z",
+            "scheduledDeparture": "2026-12-19T23:00:00Z",
+            "scheduledArrival": "2026-12-19T23:10:00Z",
+            "realTime": true,
+            "trips": [{"tripId":"test", "displayName":"RS3"}]
+        });
+        let passage = make_passage(&segment, &config(53.0, 8.005)).unwrap();
+        assert_eq!(passage.quality, "Fahrplan-Schätzung");
+        let expected = timestamp(Some(&json!("2026-12-19T23:05:00Z"))).unwrap();
+        assert!((passage.at - expected).num_seconds().abs() <= 1);
+        assert!(make_passage(&segment, &config(53.01, 8.005)).is_none());
+    }
+
+    #[test]
+    fn parses_utc_timestamp() {
+        let time = json!("2026-12-19T23:05:00Z");
+        assert_eq!(timestamp(Some(&time)).unwrap().timestamp(), 1797721500);
+    }
+
+    #[test]
+    fn adaptive_polling_boundaries() {
+        let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let interval = |minutes: i64| poll_interval(Some(now + Duration::minutes(minutes)), now).as_secs();
+        assert_eq!(interval(5), 60);
+        assert_eq!(interval(6), 120);
+        assert_eq!(interval(15), 120);
+        assert_eq!(interval(16), 300);
+        assert_eq!(interval(60), 300);
+        assert_eq!(interval(61), 900);
+        assert_eq!(poll_interval(None, now).as_secs(), 900);
+    }
+
+    #[test]
+    fn keeps_passage_visible_for_two_minutes() {
+        let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        assert!(still_visible(now - Duration::seconds(30), now));
+        assert!(still_visible(now - Duration::seconds(120), now));
+        assert!(!still_visible(now - Duration::seconds(121), now));
+    }
+
+
 }

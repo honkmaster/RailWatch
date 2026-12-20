@@ -4,5 +4,6 @@
   "latitude": 53.0832,
   "longitude": 8.8131,
   "timezone": "Europe/Berlin",
-  "label": "Beispielstandort"
+  "label": "Beispielstandort",
+  "automatic_refresh": false
 }

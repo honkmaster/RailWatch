@@ -57,19 +57,30 @@ impl Canvas {
         }
     }
 
+    pub fn ellipse(&mut self, cx: i32, cy: i32, rx: i32, ry: i32, color: u8) {
+        for dy in -ry..=ry {
+            for dx in -rx..=rx {
+                if (dx * dx * ry * ry) + (dy * dy * rx * rx) <= rx * rx * ry * ry {
+                    self.pixel(cx + dx, cy + dy, color, 255);
+                }
+            }
+        }
+    }
+
     pub fn train_icon(&mut self, x: i32, y: i32) {
         let ink = 25;
-        // Rounded outer carriage, drawn as two overlapping capsules.
-        self.rect(x + 5, y + 9, 26, 22, ink);
-        self.circle(x + 18, y + 10, 13, ink);
-        self.circle(x + 18, y + 31, 13, ink);
-        self.rect(x + 9, y + 11, 18, 19, 245);
-        self.circle(x + 18, y + 11, 9, 245);
-        self.circle(x + 18, y + 30, 9, 245);
-        self.circle(x + 13, y + 30, 2, ink);
-        self.circle(x + 23, y + 30, 2, ink);
-        self.line(x + 10, y + 42, x + 7, y + 48, 1, ink);
-        self.line(x + 26, y + 42, x + 29, y + 48, 1, ink);
+        let paper = 245;
+        // Front-facing train, kept compact to align with the title.
+        self.ellipse(x + 18, y + 15, 16, 15, ink);
+        self.rect(x + 2, y + 15, 33, 17, ink);
+        self.ellipse(x + 18, y + 31, 16, 7, ink);
+        self.ellipse(x + 18, y + 12, 11, 8, paper);
+        self.ellipse(x + 10, y + 24, 3, 2, paper);
+        self.ellipse(x + 26, y + 24, 3, 2, paper);
+        self.line(x + 4, y + 28, x + 11, y + 32, 1, paper);
+        self.line(x + 11, y + 32, x + 25, y + 32, 1, paper);
+        self.line(x + 25, y + 32, x + 32, y + 28, 1, paper);
+        self.rect(x + 9, y + 39, 19, 2, ink);
     }
 
     pub fn text_width(&self, text: &str, size: f32) -> f32 {
