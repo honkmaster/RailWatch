@@ -1,8 +1,10 @@
-# Railwatch for Kindle Paperwhite 2
+# Railwatch for Kindle
 
-Native KUAL-launched dashboard for the Kindle Paperwhite 2 (6th generation,
-firmware 5.12.2.2). It uses the FBInk binary already present in `libkh/bin` to
-draw a grayscale image dashboard in Inter. It does not use the Kindle browser.
+Railwatch is a native KUAL-launched Kindle dashboard that estimates when
+passenger trains will pass a location you choose. It targets the Kindle
+Paperwhite 2 (6th generation, firmware 5.12.2.2), but may work on other
+Kindles; those have not been tested. It uses FBInk to draw a grayscale
+dashboard and does not use the Kindle browser.
 
 ![Railwatch dashboard preview with synthetic train data](docs/preview.png)
 
@@ -10,9 +12,11 @@ The preview uses synthetic data and a public example location.
 
 ## Prerequisites and risks
 
-- A Kindle Paperwhite 2 (6th generation) with Wi-Fi. The project targets firmware
-  5.12.2.2; other devices and firmware versions are not established as
-  compatible.
+- A Kindle with Wi-Fi. Railwatch targets the Kindle Paperwhite 2 (6th
+  generation) with firmware 5.12.2.2, the only device available to the
+  developer. It may work on other Kindle models or firmware versions, but they
+  have not been tested; display layout, touch input and other device-specific
+  behavior may need changes.
 - A **jailbroken Kindle**, with KUAL installed and working. Jailbreaking and
   installing KUAL are separate from Railwatch and are not provided here. The
   method depends on the device and firmware; consult the
