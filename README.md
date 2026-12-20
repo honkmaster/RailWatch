@@ -186,6 +186,12 @@ locally for offline recovery. The MVP does not snap coordinates to railway
 infrastructure or support detailed trip pages. This is not a safety-critical
 application.
 
+For the displayed trains, Railwatch also requests trip details to obtain
+destinations: up to four trains in portrait or seven in landscape. Successful
+details are cached in memory for six hours and reused during the same run;
+the cache is cleared on restart. If details cannot be obtained, the dashboard
+shows the next segment's stop as a `via` fallback.
+
 When both real-time and scheduled segment times are usable, a positive delay is
 estimated at the selected location by comparing the interpolated passing times.
 Arrows in the upcoming list point toward the named destination; they do not

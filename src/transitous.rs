@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{collections::HashMap, io::Read, time};
 
 use crate::geometry::{bearing, decode_polyline, meters, project};
-use crate::model::{Config, Passage};
+use crate::model::{Config, Orientation, Passage};
 use crate::schedule::still_visible;
 
 const API: &str = "https://api.transitous.org/api/v6/map/trips";
@@ -177,6 +177,13 @@ struct TripDetails {
     fetched: DateTime<Utc>,
 }
 
+fn detail_limit(orientation: Orientation) -> usize {
+    match orientation {
+        Orientation::Portrait => 4,
+        Orientation::Landscape => 7,
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Transitous {
     details: HashMap<String, TripDetails>,
@@ -310,7 +317,7 @@ fn fetch(
             && (a.at - b.at).num_minutes().abs() < 2
     });
     details.retain(|_, entry| now - entry.fetched < Duration::hours(6));
-    for passage in passages.iter_mut().take(4) {
+    for passage in passages.iter_mut().take(detail_limit(cfg.orientation)) {
         if passage.trip_id.is_empty() {
             continue;
         }
@@ -372,6 +379,12 @@ mod tests {
     use super::*;
     use crate::test_support::{config, line};
     use serde_json::json;
+
+    #[test]
+    fn trip_details_cover_visible_passages() {
+        assert_eq!(detail_limit(Orientation::Portrait), 4);
+        assert_eq!(detail_limit(Orientation::Landscape), 7);
+    }
 
     #[test]
     fn user_agent_requires_safe_configured_contact() {
