@@ -70,17 +70,18 @@ impl Canvas {
     pub fn train_icon(&mut self, x: i32, y: i32) {
         let ink = 25;
         let paper = 245;
-        // Front-facing train, kept compact to align with the title.
-        self.ellipse(x + 18, y + 15, 16, 15, ink);
-        self.rect(x + 2, y + 15, 33, 17, ink);
-        self.ellipse(x + 18, y + 31, 16, 7, ink);
-        self.ellipse(x + 18, y + 12, 11, 8, paper);
-        self.ellipse(x + 10, y + 24, 3, 2, paper);
-        self.ellipse(x + 26, y + 24, 3, 2, paper);
-        self.line(x + 4, y + 28, x + 11, y + 32, 1, paper);
-        self.line(x + 11, y + 32, x + 25, y + 32, 1, paper);
-        self.line(x + 25, y + 32, x + 32, y + 28, 1, paper);
-        self.rect(x + 9, y + 39, 19, 2, ink);
+        let s = |value: i32| (value * 4 + 1) / 3;
+        // Front-facing train, scaled to remain legible on the PW2.
+        self.ellipse(x + s(18), y + s(15), s(16), s(15), ink);
+        self.rect(x + s(2), y + s(15), s(33), s(17), ink);
+        self.ellipse(x + s(18), y + s(31), s(16), s(7), ink);
+        self.ellipse(x + s(18), y + s(12), s(11), s(8), paper);
+        self.ellipse(x + s(10), y + s(24), s(3), s(2), paper);
+        self.ellipse(x + s(26), y + s(24), s(3), s(2), paper);
+        self.line(x + s(4), y + s(28), x + s(11), y + s(32), 1, paper);
+        self.line(x + s(11), y + s(32), x + s(25), y + s(32), 1, paper);
+        self.line(x + s(25), y + s(32), x + s(32), y + s(28), 1, paper);
+        self.rect(x + s(9), y + s(39), s(19), s(2), ink);
     }
 
     pub fn text_width(&self, text: &str, size: f32) -> f32 {

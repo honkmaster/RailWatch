@@ -38,6 +38,10 @@ to `/extensions/Railwatch/` on the Kindle. Copy your location config to
 `/documents/railwatch.json`. Eject the Kindle cleanly, unplug it, open KUAL,
 then select **Railwatch → Open train dashboard**.
 Tap the train icon in the top-right to exit (experimental touchscreen support).
+Railwatch also listens for a short press of the physical power button to exit.
+When a separate power-button input is detected, it captures touchscreen input
+so taps do not operate the Kindle interface underneath. If the fallback cannot
+be detected or input capture fails, touches may still reach that interface.
 The launcher temporarily disables the screensaver, preserving its previous
 setting, and restores it when the application exits. **Railwatch → Stop
 dashboard** and **Railwatch → Restore sleep** are recovery actions in KUAL.
@@ -65,7 +69,7 @@ are respected. No-known-train defaults to 15 minutes. The screen redraws
 locally at most once per minute when a train is within 15 minutes, and
 otherwise every five minutes; these redraws do not themselves make API calls.
 An expected passage remains visible for two minutes after its estimate,
-labelled "Evtl. jetzt", not as an observed passage. This experimental
+labelled "Jetzt" with its estimated time, not as an observed passage. This experimental
 background mode and touchscreen exit still need verification on the PW2; the
 Kindle home screen can still redraw over this framebuffer-based dashboard.
 

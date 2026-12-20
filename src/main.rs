@@ -400,7 +400,7 @@ fn transitous(cfg: &Config, details: &mut HashMap<String, TripDetails>) -> Resul
 fn draw_message(title: &str, detail: &str) {
     let mut c = canvas::Canvas::new(758, 1024);
     c.bold("Zugradar", 42, 60, 42.0, 15);
-    c.train_icon(680, 23);
+    c.train_icon(668, 56);
     c.rect(42, 130, 674, 2, 60);
     c.bold(title, 42, 245, 42.0, 20);
     c.text(detail, 42, 305, 24.0, 75);
@@ -427,22 +427,45 @@ fn short(text: &str, max: usize) -> String {
 fn operator_logo(operator: &str) -> Option<(&'static [u8], usize, usize)> {
     let operator = operator.to_lowercase();
     if operator.contains("nordwestbahn") {
-        Some((include_bytes!("../assets/nordwestbahn.png"), 175, 60))
+        Some((include_bytes!("../assets/nordwestbahn.png"), 190, 66))
     } else if operator.contains("deutsche bahn")
         || operator == "db"
         || operator.starts_with("db regio")
         || operator.starts_with("db fernverkehr")
     {
-        Some((include_bytes!("../assets/deutsche-bahn.png"), 61, 43))
+        Some((include_bytes!("../assets/deutsche-bahn.png"), 80, 56))
     } else {
         None
     }
 }
 
+fn line_and_number(p: &Passage) -> (&str, Option<&str>) {
+    let display = p.line.trim();
+    if let Some((line, suffix)) = display.rsplit_once(" (") {
+        if let Some(number) = suffix.strip_suffix(')') {
+            if !line.is_empty() && !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) {
+                return (line, Some(number));
+            }
+        }
+    }
+    let number = p.train.trim();
+    let number = if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) {
+        Some(number)
+    } else {
+        None
+    };
+    (display, number)
+}
+
+fn fit_text(c: &canvas::Canvas, text: &str, preferred: f32, max_width: f32) -> f32 {
+    let width = c.text_width(text, preferred);
+    if width <= max_width || width == 0.0 { preferred } else { preferred * max_width / width }
+}
+
 fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, offline: bool, path: &str) -> Result<(), String> {
     let mut c = canvas::Canvas::new(758, 1024);
     c.bold("Zugradar", 42, 60, 42.0, 15);
-    c.train_icon(680, 23);
+    c.train_icon(668, 56);
     let subtitle = if cfg.label.is_empty() {
         cfg.name.clone()
     } else {
@@ -459,16 +482,22 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, of
         c.bold(if offline { "Keine Verbindung" } else { "Daten veraltet" }, 42, 250, 48.0, 20);
         c.text("Bitte in KUAL neu laden.", 42, 300, 27.0, 80);
     } else if let Some(next) = upcoming.first() {
+        if let Some((logo, width, height)) = operator_logo(&next.operator) {
+            if let Err(error) = c.logo(logo, 716 - width as i32, 145, width, height) {
+                eprintln!("Operator logo could not be rendered: {error}");
+            }
+        }
         let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
         if next.at <= display_now {
-            c.bold("Evtl. jetzt", 42, 275, 72.0, 10);
+            c.bold("Jetzt", 42, 275, 80.0, 10);
         } else {
             c.bold(&format!("In {mins} Min."), 42, 275, 80.0, 10);
         }
         c.rect(42, 298, 125, 68, 28);
-        let line = short(&next.line, 8);
-        let line_x = 104 - (c.text_width(&line, 28.0) / 2.0) as i32;
-        c.text(&line, line_x, 343, 28.0, 250);
+        let (line, number) = line_and_number(next);
+        let size = fit_text(&c, line, 28.0, 109.0);
+        let line_x = 104 - (c.text_width(line, size) / 2.0) as i32;
+        c.text(line, line_x, 343, size, 250);
         let direction = if next.destination.is_empty() { &next.to } else { &next.destination };
         let prefix = if next.destination.is_empty() { "Nächster Halt: " } else { "Richtung " };
         c.text(&format!("{}{}", prefix, short(direction, 22)), 184, 325, 29.0, 20);
@@ -477,12 +506,9 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, of
         } else {
             next.quality.clone()
         };
-        c.text(&quality, 184, 358, 23.0, 85);
-        if let Some((logo, width, height)) = operator_logo(&next.operator) {
-            if let Err(error) = c.logo(logo, 716 - width as i32, 338, width, height) {
-                eprintln!("Operator logo could not be rendered: {error}");
-            }
-        }
+        let detail = match number { Some(n) => format!("Zug {n} · {quality}"), None => quality };
+        let detail_size = fit_text(&c, &detail, 23.0, 532.0);
+        c.text(&detail, 184, 358, detail_size, 85);
         c.text(&short(&cfg.name, 18), 320, 413, 20.0, 35);
         c.rect(66, 442, 628, 3, 35);
         c.circle(66, 443, 7, 35);
@@ -494,14 +520,14 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, of
             let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
             let badge_x = (66.0 + (elapsed / total).clamp(0.0, 1.0) * 295.0) as i32;
             c.rect(badge_x - 30, 421, 60, 44, 28);
-            let label = short(&next.line, 5);
-            let label_x = badge_x - (c.text_width(&label, 18.0) / 2.0) as i32;
-            c.bold(&label, label_x, 450, 18.0, 250);
+            let marker_size = fit_text(&c, line, 18.0, 48.0);
+            let label_x = badge_x - (c.text_width(line, marker_size) / 2.0) as i32;
+            c.bold(line, label_x, 450, marker_size, 250);
         }
         let origin = if next.origin.is_empty() { &next.from } else { &next.origin };
         let destination = if next.destination.is_empty() { &next.to } else { &next.destination };
-        c.text(&short(origin, 22), 66, 482, 22.0, 50);
-        c.text_right(&short(destination, 22), 694, 482, 22.0, 50);
+        c.text(&short(origin, 22), 66, 493, 22.0, 50);
+        c.text_right(&short(destination, 22), 694, 493, 22.0, 50);
         c.text(&format!("Anzeige {} · Schätzung", Utc::now().with_timezone(&tz).format("%H:%M")), 42, 525, 18.0, 85);
     } else {
         c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
@@ -512,15 +538,25 @@ fn render(cfg: &Config, tz: Tz, passages: &[Passage], fetched: DateTime<Utc>, of
     for (i, p) in upcoming.iter().skip(1).take(3).enumerate() {
         let local = p.at.with_timezone(&tz);
         let y = 665 + i as i32 * 82;
-        c.text(&format!("{}  {}", local.format("%H:%M"), short(&p.line, 10)), 42, y, 29.0, 20);
         let destination = if p.destination.is_empty() { format!("via {}", p.to) } else { p.destination.clone() };
-        c.text_right(&short(&destination, 22), 716, y, 29.0, 20);
+        let destination = short(&destination, 22);
+        let (line, number) = line_and_number(p);
+        let train = match number { Some(n) => format!("{line} ({n})"), None => line.to_string() };
+        let left = format!("{}  {}", local.format("%H:%M"), train);
+        let right_width = c.text_width(&destination, 29.0);
+        let left_width = (716.0 - right_width - 24.0 - 42.0).max(80.0);
+        let left_size = fit_text(&c, &left, 29.0, left_width);
+        c.text(&left, 42, y, left_size, 20);
+        c.text_right(&destination, 716, y, 29.0, 20);
         c.rect(42, y + 28, 674, 1, 150);
     }
     let age = Utc::now() - fetched;
     let status = if offline || age >= Duration::minutes(stale_after) { "Letzter Abruf" } else { "Datenstand" };
     c.text(&format!("{} {}", status, fetched.with_timezone(&tz).format("%H:%M")), 42, 952, 21.0, 85);
     c.text_right("Zeit und Position geschätzt", 716, 952, 21.0, 85);
+    let attribution = "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors";
+    let attribution_size = fit_text(&c, attribution, 15.0, 674.0);
+    c.text(attribution, 42, 995, attribution_size, 85);
     c.save(path)
 }
 
@@ -540,9 +576,9 @@ fn main() {
         let now = Utc::now();
         let sample = ["Oldenburg Hbf", "Bremen Hbf", "Osnabrück", "Wilhelmshaven"];
         let passages: Vec<Passage> = sample.iter().enumerate().map(|(i, to)| Passage {
-            at: now + Duration::minutes(4 + i as i64 * 16),
+            at: now + Duration::seconds(if i == 0 && args.iter().any(|arg| arg == "--now") { -30 } else { (4 + i as i64 * 16) * 60 }),
             segment_departure: now - Duration::minutes(4),
-            line: ["RE 1", "RS 3", "RE 18", "RE 1"][i].into(),
+            line: if i == 0 && args.iter().any(|arg| arg == "--long") { "RE1 (4411)".into() } else { ["RE 1", "RS 3", "RE 18", "RE 1"][i].into() },
             train: String::new(),
             operator: if i == 0 && !args.iter().any(|arg| arg == "--nwb") { "DB Regio AG".into() } else { "NordWestBahn".into() },
             trip_id: String::new(),
@@ -691,6 +727,16 @@ mod tests {
             timezone: "Europe/Berlin".into(), label: String::new(), automatic_refresh: false }
     }
 
+    fn example_passage(line: &str, train: &str) -> Passage {
+        let now = Utc::now();
+        Passage {
+            at: now, segment_departure: now, line: line.into(), train: train.into(),
+            operator: String::new(), trip_id: String::new(), destination: String::new(),
+            origin: String::new(), from: String::new(), to: String::new(),
+            quality: String::new(), distance: 0.0,
+        }
+    }
+
     fn line(points: &[(i64, i64)]) -> String {
         let mut output = String::new();
         let (mut lat, mut lon) = (0, 0);
@@ -802,5 +848,23 @@ mod tests {
             let (image, width, height) = operator_logo(name).unwrap();
             assert!(canvas::Canvas::new(758, 1024).logo(image, 0, 0, width, height).is_ok());
         }
+    }
+
+    #[test]
+    fn retains_train_number_separately_from_line() {
+        let from_display = example_passage("RE1 (4411)", "9999");
+        assert_eq!(line_and_number(&from_display), ("RE1", Some("4411")));
+        let from_details = example_passage("RS3", "083389");
+        assert_eq!(line_and_number(&from_details), ("RS3", Some("083389")));
+        let non_number = example_passage("ICE 3 (Ersatz)", "not a number");
+        assert_eq!(line_and_number(&non_number), ("ICE 3 (Ersatz)", None));
+    }
+
+    #[test]
+    fn fitted_train_label_stays_within_badge() {
+        let c = canvas::Canvas::new(758, 1024);
+        let label = "RE 1234567890";
+        let size = fit_text(&c, label, 28.0, 109.0);
+        assert!(c.text_width(label, size) <= 110.0);
     }
 }
