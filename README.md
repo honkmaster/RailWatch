@@ -54,7 +54,8 @@ and check that private files are not tracked before publishing.
   "label": "Beispielstandort",
   "contact_email": "",
   "automatic_refresh": false,
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "track_direction": null
 }
 ```
 
@@ -71,6 +72,26 @@ the Kindle (or edit `config.local.json` and explicitly run `just deploy-config`)
 and restart Railwatch. Landscape rotates Railwatch's image, not the Kindle's
 system display; turn the Kindle counterclockwise to view it. If the exit icon 
 does not respond, use the physical power button or the KUAL stop action.
+
+### Track direction
+
+The route diagram normally places the train's origin on the left and its
+destination on the right. To keep the physical sides consistent for trains in
+both directions, set `track_direction` to the compass bearing **toward the
+right-hand side** of the diagram. For example, `"track_direction": 90` points
+right approximately east, placing Oldenburg to the left of Bremen on an
+east–west section. Bearings are clockwise from north: north `0`, east `90`,
+south `180`, west `270`. Use a value from `0` up to (but not including) `360`
+that matches the local track near your location.
+
+The app compares that bearing with the nearest segment of each train's route.
+It reverses the labels and arrow for trains travelling the other way. The
+labels are the train's actual origin and destination, not fixed station names.
+This is an estimate based on route geometry, which may be inaccurate on curves,
+junctions, or nearby tracks. Leave the field `null` or omit it to keep the
+original behavior. If geometry is missing or nearly perpendicular to the
+configured direction, the diagram falls back to origin-left; older cached
+data has no direction until a fresh fetch succeeds.
 
 ## Install / launch
 

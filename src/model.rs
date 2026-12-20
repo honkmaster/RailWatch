@@ -25,6 +25,9 @@ pub(crate) struct Config {
     pub(crate) contact_email: String,
     #[serde(default)]
     pub(crate) orientation: Orientation,
+    /// Compass bearing, in degrees, of the right-hand side of the diagram.
+    #[serde(default)]
+    pub(crate) track_direction: Option<f64>,
 }
 
 impl Config {
@@ -63,6 +66,9 @@ pub(crate) struct Passage {
     pub(crate) quality: String,
     #[serde(default)]
     pub(crate) delay_seconds: Option<i64>,
+    /// Travel bearing of the route segment nearest the configured location.
+    #[serde(default)]
+    pub(crate) local_bearing: Option<f64>,
     pub(crate) distance: f64,
 }
 
@@ -89,5 +95,14 @@ mod tests {
         assert!(
             serde_json::from_str::<Config>(&json.replace("\"portrait\"", "\"sideways\"")).is_err()
         );
+    }
+
+    #[test]
+    fn old_cached_passages_have_no_local_bearing() {
+        let passage = crate::test_support::example_passage("RE 1", "123");
+        let mut value = serde_json::to_value(passage).unwrap();
+        value.as_object_mut().unwrap().remove("local_bearing");
+        let decoded: Passage = serde_json::from_value(value).unwrap();
+        assert!(decoded.local_bearing.is_none());
     }
 }

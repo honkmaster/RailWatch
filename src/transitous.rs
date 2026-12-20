@@ -2,7 +2,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 use std::{collections::HashMap, io::Read, time};
 
-use crate::geometry::{decode_polyline, meters, project};
+use crate::geometry::{bearing, decode_polyline, meters, project};
 use crate::model::{Config, Passage};
 use crate::schedule::still_visible;
 
@@ -63,6 +63,8 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
     }
     let target = (cfg.latitude, cfg.longitude);
     let (mut nearest, mut along, mut total) = (f64::MAX, 0.0, 0.0);
+    let mut local_bearing = None;
+    let mut nearest_bearing_distance = f64::MAX;
     for pair in points.windows(2) {
         let length = meters(pair[0], pair[1]);
         let (distance, fraction) = project(target, pair[0], pair[1]);
@@ -70,10 +72,19 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
             nearest = distance;
             along = total + length * fraction;
         }
+        if distance < nearest_bearing_distance {
+            if let Some(b) = bearing(pair[0], pair[1]) {
+                nearest_bearing_distance = distance;
+                local_bearing = Some(b);
+            }
+        }
         total += length;
     }
     if nearest > 500.0 || total < 1.0 {
         return None;
+    }
+    if nearest_bearing_distance > nearest + 50.0 {
+        local_bearing = None;
     }
     let predicted_start = timestamp(segment.get("departure"));
     let predicted_end = timestamp(segment.get("arrival"));
@@ -138,6 +149,7 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
         to: value_string(field(segment, &["to", "name"])),
         quality: quality.into(),
         delay_seconds,
+        local_bearing,
         distance: nearest,
     })
 }
@@ -403,6 +415,18 @@ mod tests {
         });
         let passage = make_passage(&segment, &config(53.0, 8.005)).unwrap();
         assert_eq!(passage.quality, "Nach Fahrplan");
+        assert!((passage.local_bearing.unwrap() - 90.0).abs() < 0.1);
+        let mut reverse = segment.clone();
+        reverse["polyline"] = json!(line(&[(5_300_000, 801_000), (5_300_000, 800_000)]));
+        assert!(
+            (make_passage(&reverse, &config(53.0, 8.005))
+                .unwrap()
+                .local_bearing
+                .unwrap()
+                - 270.0)
+                .abs()
+                < 0.1
+        );
         let expected = timestamp(Some(&json!("2026-12-19T23:05:00Z"))).unwrap();
         assert!((passage.at - expected).num_seconds().abs() <= 1);
         assert!(make_passage(&segment, &config(53.01, 8.005)).is_none());

@@ -7,5 +7,6 @@
   "label": "Beispielstandort",
   "contact_email": "",
   "automatic_refresh": false,
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "track_direction": null
 }

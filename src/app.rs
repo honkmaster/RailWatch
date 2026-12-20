@@ -45,13 +45,16 @@ pub(crate) fn run() {
         || !(-90.0..=90.0).contains(&config.latitude)
         || !config.longitude.is_finite()
         || !(-180.0..=180.0).contains(&config.longitude)
+        || config
+            .track_direction
+            .is_some_and(|bearing| !bearing.is_finite() || !(0.0..360.0).contains(&bearing))
     {
         if probe {
-            eprintln!("Koordinaten oder JSON-Version ungueltig.");
+            eprintln!("Koordinaten, Gleisrichtung oder JSON-Version ungueltig.");
         } else {
             draw_message(
                 "Konfiguration ungültig",
-                "Koordinaten und Version in railwatch.json prüfen.",
+                "Koordinaten, Gleisrichtung und Version prüfen.",
             );
         }
         return;

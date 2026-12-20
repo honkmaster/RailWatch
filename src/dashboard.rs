@@ -103,6 +103,21 @@ fn delay_label(seconds: Option<i64>) -> Option<String> {
     (minutes > 0).then(|| format!("+{minutes} Min."))
 }
 
+/// Compare the train's local heading to the configured direction of the
+/// diagram's right side. Near-perpendicular geometry is ambiguous.
+fn travels_right(track_direction: Option<f64>, local_bearing: Option<f64>) -> Option<bool> {
+    let (track, heading) = (track_direction?, local_bearing?);
+    if !track.is_finite() || !heading.is_finite() {
+        return None;
+    }
+    let alignment = (heading - track).to_radians().cos();
+    if alignment.abs() < 0.25 {
+        None
+    } else {
+        Some(alignment > 0.0)
+    }
+}
+
 pub(crate) fn render(
     cfg: &Config,
     tz: Tz,
@@ -157,6 +172,7 @@ pub(crate) fn render(
             80,
         );
     } else if let Some(next) = upcoming.first() {
+        let right = travels_right(cfg.track_direction, next.local_bearing).unwrap_or(true);
         if let Some(brand) = branding::select(&next.line, &next.operator) {
             let logo = brand.logo();
             if let Err(error) = c.logo(
@@ -226,9 +242,18 @@ pub(crate) fn render(
         if now >= next.segment_departure && now <= next.at {
             let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
             let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
-            let badge_x = (66.0 + (elapsed / total).clamp(0.0, 1.0) * 295.0) as i32;
+            let progress = (elapsed / total).clamp(0.0, 1.0);
+            let badge_x = if right {
+                (66.0 + progress * 295.0) as i32
+            } else {
+                (694.0 - progress * 295.0) as i32
+            };
             c.rect(badge_x - 45, 446, 90, 44, 28);
-            let marker = format!("{line} →");
+            let marker = if right {
+                format!("{line} →")
+            } else {
+                format!("← {line}")
+            };
             let marker_size = fit_text(&c, &marker, 21.0, 78.0);
             let label_x = badge_x - (c.text_width(&marker, marker_size) / 2.0) as i32;
             c.bold(&marker, label_x, 475, marker_size, 250);
@@ -243,8 +268,13 @@ pub(crate) fn render(
         } else {
             &next.destination
         };
-        c.text(&short(origin, 22), 66, 518, 23.0, 50);
-        c.text_right(&short(destination, 22), 694, 518, 23.0, 50);
+        let (left, right_label) = if right {
+            (origin, destination)
+        } else {
+            (destination, origin)
+        };
+        c.text(&short(left, 22), 66, 518, 23.0, 50);
+        c.text_right(&short(right_label, 22), 694, 518, 23.0, 50);
     } else {
         c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
         c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
@@ -404,6 +434,7 @@ pub(crate) fn render_landscape(
         let size = fit_text(&c, detail, 24.0, 458.0);
         c.text(detail, 42, 350, size, 80);
     } else if let Some(next) = upcoming.first() {
+        let right = travels_right(cfg.track_direction, next.local_bearing).unwrap_or(true);
         if let Some(brand) = branding::select(&next.line, &next.operator) {
             let logo = brand.logo();
             let height = 40;
@@ -463,9 +494,18 @@ pub(crate) fn render_landscape(
         if now >= next.segment_departure && now <= next.at {
             let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
             let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
-            let x = (64.0 + (elapsed / total).clamp(0.0, 1.0) * 204.0) as i32;
+            let progress = (elapsed / total).clamp(0.0, 1.0);
+            let x = if right {
+                (64.0 + progress * 204.0) as i32
+            } else {
+                (472.0 - progress * 204.0) as i32
+            };
             c.rect(x - 43, 494, 86, 40, 28);
-            let marker = format!("{line} →");
+            let marker = if right {
+                format!("{line} →")
+            } else {
+                format!("← {line}")
+            };
             let size = fit_text(&c, &marker, 20.0, 76.0);
             let text_x = x - (c.text_width(&marker, size) / 2.0) as i32;
             c.bold(&marker, text_x, 521, size, 250);
@@ -480,12 +520,17 @@ pub(crate) fn render_landscape(
         } else {
             &next.destination
         };
-        let origin = short(origin, 22);
-        let destination = short(destination, 22);
-        let left_size = fit_text(&c, &origin, 21.0, 210.0);
-        let right_size = fit_text(&c, &destination, 21.0, 210.0);
-        c.text(&origin, 42, 559, left_size, 55);
-        c.text_right(&destination, 500, 559, right_size, 55);
+        let (left, right_label) = if right {
+            (origin, destination)
+        } else {
+            (destination, origin)
+        };
+        let left = short(left, 22);
+        let right_label = short(right_label, 22);
+        let left_size = fit_text(&c, &left, 21.0, 210.0);
+        let right_size = fit_text(&c, &right_label, 21.0, 210.0);
+        c.text(&left, 42, 559, left_size, 55);
+        c.text_right(&right_label, 500, 559, right_size, 55);
     } else {
         c.text("Keine Vorbeifahrt", 42, 302, 40.0, 20);
         c.text("im Abfragezeitraum gefunden.", 42, 350, 24.0, 80);
@@ -644,6 +689,16 @@ mod tests {
         assert_eq!(delay_label(Some(-300)), None);
         assert_eq!(delay_label(Some(29)), None);
         assert_eq!(delay_label(Some(300)), Some("+5 Min.".to_string()));
+    }
+
+    #[test]
+    fn track_direction_selects_both_directions_and_rejects_ambiguous_geometry() {
+        assert_eq!(travels_right(Some(90.0), Some(90.0)), Some(true));
+        assert_eq!(travels_right(Some(90.0), Some(270.0)), Some(false));
+        assert_eq!(travels_right(Some(0.0), Some(359.0)), Some(true));
+        assert_eq!(travels_right(Some(90.0), Some(0.0)), None);
+        assert_eq!(travels_right(None, Some(270.0)), None);
+        assert_eq!(travels_right(Some(90.0), None), None);
     }
 
     #[test]

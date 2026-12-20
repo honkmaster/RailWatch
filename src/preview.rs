@@ -4,8 +4,13 @@ use crate::dashboard::{render, render_landscape};
 use crate::model::{Config, Passage};
 
 pub(crate) fn render_preview(args: &[String]) {
-    let cfg: Config =
+    let mut cfg: Config =
         serde_json::from_str(include_str!("../config.example.json")).expect("example config");
+    let westbound = args.iter().any(|arg| arg == "--westbound");
+    let eastbound = args.iter().any(|arg| arg == "--eastbound");
+    if westbound || eastbound {
+        cfg.track_direction = Some(90.0);
+    }
     let now = Utc::now();
     let sample = [
         ("Norddeich Mole", "Hannover Hbf", "Verden (Aller)", "RE 1"),
@@ -45,12 +50,33 @@ pub(crate) fn render_preview(args: &[String]) {
                 "NordWestBahn".into()
             },
             trip_id: String::new(),
-            destination: to.into(),
-            origin: origin.into(),
+            destination: if i == 0 && westbound {
+                "Oldenburg Hbf"
+            } else if i == 0 && eastbound {
+                "Bremen Hbf"
+            } else {
+                to
+            }
+            .into(),
+            origin: if i == 0 && westbound {
+                "Bremen Hbf"
+            } else if i == 0 && eastbound {
+                "Oldenburg Hbf"
+            } else {
+                origin
+            }
+            .into(),
             from: from.into(),
             to: to.into(),
             quality: "Echtzeitprognose".into(),
             delay_seconds: if i == 0 { Some(300) } else { None },
+            local_bearing: if i == 0 && westbound {
+                Some(270.0)
+            } else if i == 0 && eastbound {
+                Some(90.0)
+            } else {
+                None
+            },
             distance: 173.0,
         })
         .collect();
