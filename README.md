@@ -49,9 +49,9 @@ If the touchscreen mapping or power service doesn't work, consult
 `extensions/Railwatch/railwatch.log`. A Kindle restart normally clears the
 temporary screensaver setting; no persistent system setting is changed.
 The experimental framebuffer dashboard redraws at most every five minutes for
-ten minutes, without making additional network requests. The display time
-indicates when its countdown was last drawn; the data timestamp is the original
-fetch time. After ten minutes it displays a stale-data warning and stops
+ten minutes, without making additional network requests. The data timestamp
+indicates when the data was fetched; it is not the time the screen was last
+redrawn. After ten minutes it displays a stale-data warning and stops
 redrawing, while keeping the screen awake until Railwatch is exited.
 If the next manual refresh fails, the last successful snapshot for the same
 coordinates is displayed as stale, without a countdown or position. The

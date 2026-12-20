@@ -193,16 +193,6 @@ pub(crate) fn render(
         };
         c.text(&short(origin, 22), 66, 493, 22.0, 50);
         c.text_right(&short(destination, 22), 694, 493, 22.0, 50);
-        c.text(
-            &format!(
-                "Anzeige {} · Schätzung",
-                Utc::now().with_timezone(&tz).format("%H:%M")
-            ),
-            42,
-            525,
-            18.0,
-            85,
-        );
     } else {
         c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
         c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
@@ -212,7 +202,7 @@ pub(crate) fn render(
         if stale {
             "LETZTE DATEN (VERALTET)"
         } else {
-            "WEITERE ZÜGE"
+            "WEITERE VORBEIFAHRTEN"
         },
         42,
         603,
