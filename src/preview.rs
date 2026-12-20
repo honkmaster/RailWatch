@@ -42,6 +42,7 @@ pub(crate) fn render_preview(args: &[String]) {
             from: "Wüsting".into(),
             to: (*to).into(),
             quality: "Echtzeitprognose".into(),
+            delay_seconds: Some(300),
             distance: 173.0,
         })
         .collect();

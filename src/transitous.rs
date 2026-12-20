@@ -92,6 +92,19 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
         + Duration::milliseconds(
             ((end - start).num_milliseconds() as f64 * (along / total).clamp(0.0, 1.0)) as i64,
         );
+    let delay_seconds = match (scheduled_start, scheduled_end) {
+        (Some(a), Some(b))
+            if quality == "Echtzeitprognose"
+                && b > a
+                && total / (b - a).num_seconds() as f64 <= 125.0 =>
+        {
+            let scheduled_at = a + Duration::milliseconds(
+                ((b - a).num_milliseconds() as f64 * (along / total).clamp(0.0, 1.0)) as i64,
+            );
+            Some((at - scheduled_at).num_seconds())
+        }
+        _ => None,
+    };
     let trips = segment.get("trips").and_then(Value::as_array);
     let trip = trips.and_then(|ts| ts.first());
     Some(Passage {
@@ -119,6 +132,7 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
         from: value_string(field(segment, &["from", "name"])),
         to: value_string(field(segment, &["to", "name"])),
         quality: quality.into(),
+        delay_seconds,
         distance: nearest,
     })
 }
@@ -374,6 +388,35 @@ mod tests {
         let expected = timestamp(Some(&json!("2026-12-19T23:05:00Z"))).unwrap();
         assert!((passage.at - expected).num_seconds().abs() <= 1);
         assert!(make_passage(&segment, &config(53.01, 8.005)).is_none());
+        let mut realtime_segment = segment.clone();
+        realtime_segment["arrival"] = json!("2026-12-19T23:10:00Z");
+        assert_eq!(
+            make_passage(&realtime_segment, &config(53.0, 8.005))
+                .unwrap()
+                .quality,
+            "Echtzeitprognose"
+        );
+        realtime_segment["departure"] = json!("2026-12-19T23:05:00Z");
+        realtime_segment["arrival"] = json!("2026-12-19T23:15:00Z");
+        assert_eq!(
+            make_passage(&realtime_segment, &config(53.0, 8.005))
+                .unwrap()
+                .delay_seconds,
+            Some(300)
+        );
+        realtime_segment["realTime"] = json!(false);
+        assert_eq!(
+            make_passage(&realtime_segment, &config(53.0, 8.005))
+                .unwrap()
+                .quality,
+            "Nach Fahrplan"
+        );
+        assert_eq!(
+            make_passage(&realtime_segment, &config(53.0, 8.005))
+                .unwrap()
+                .delay_seconds,
+            None
+        );
     }
 
     #[test]

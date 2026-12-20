@@ -28,6 +28,7 @@ pub(crate) fn example_passage(line: &str, train: &str) -> Passage {
         from: String::new(),
         to: String::new(),
         quality: String::new(),
+        delay_seconds: None,
         distance: 0.0,
     }
 }

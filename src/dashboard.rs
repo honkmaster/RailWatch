@@ -75,6 +75,11 @@ fn quality_label(quality: &str) -> &str {
     }
 }
 
+fn delay_label(seconds: Option<i64>) -> Option<String> {
+    let minutes = (seconds? + 30) / 60;
+    (minutes > 0).then(|| format!("+{minutes} Min."))
+}
+
 pub(crate) fn render(
     cfg: &Config,
     tz: Tz,
@@ -132,7 +137,9 @@ pub(crate) fn render(
         }
         let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
         if next.at <= display_now {
-            c.bold("Jetzt", 42, 275, 80.0, 10);
+            let label = "Fährt jetzt vorbei";
+            let size = fit_text(&c, label, 66.0, 674.0);
+            c.bold(label, 42, 275, size, 10);
         } else {
             c.bold(&format!("In {mins} Min."), 42, 275, 80.0, 10);
         }
@@ -170,6 +177,10 @@ pub(crate) fn render(
         let detail = match number {
             Some(n) => format!("Zug {n} · {quality}"),
             None => quality,
+        };
+        let detail = match delay_label(next.delay_seconds) {
+            Some(delay) => format!("{detail} · {delay}"),
+            None => detail,
         };
         let detail_size = fit_text(&c, &detail, 23.0, 532.0);
         c.text(&detail, 184, 358, detail_size, 85);
@@ -226,13 +237,16 @@ pub(crate) fn render(
         } else {
             p.destination.clone()
         };
-        let destination = short(&destination, 22);
+        let destination = format!("→ {}", short(&destination, 20));
         let (line, number) = line_and_number(p);
         let train = match number {
             Some(n) => format!("{line} ({n})"),
             None => line.to_string(),
         };
-        let left = format!("{}  {}", local.format("%H:%M"), train);
+        let delay = delay_label(p.delay_seconds)
+            .map(|value| format!(" {value}"))
+            .unwrap_or_default();
+        let left = format!("{}  {}{}", local.format("%H:%M"), train, delay);
         let right_width = c.text_width(&destination, 29.0);
         let left_width = (716.0 - right_width - 24.0 - 42.0).max(80.0);
         let left_size = fit_text(&c, &left, 29.0, left_width);
@@ -289,6 +303,14 @@ mod tests {
         assert_eq!(quality_label("Echtzeit-Schätzung"), "Echtzeitprognose");
         assert_eq!(quality_label("Fahrplan-Schätzung"), "Nach Fahrplan");
         assert_eq!(quality_label("Echtzeitprognose"), "Echtzeitprognose");
+    }
+
+    #[test]
+    fn delay_is_only_shown_for_positive_rounded_minutes() {
+        assert_eq!(delay_label(None), None);
+        assert_eq!(delay_label(Some(-300)), None);
+        assert_eq!(delay_label(Some(29)), None);
+        assert_eq!(delay_label(Some(300)), Some("+5 Min.".to_string()));
     }
 
     #[test]

@@ -32,5 +32,7 @@ pub(crate) struct Passage {
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) quality: String,
+    #[serde(default)]
+    pub(crate) delay_seconds: Option<i64>,
     pub(crate) distance: f64,
 }

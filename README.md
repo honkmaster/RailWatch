@@ -69,7 +69,7 @@ are respected. No-known-train defaults to 15 minutes. The screen redraws
 locally at most once per minute when a train is within 15 minutes, and
 otherwise every five minutes; these redraws do not themselves make API calls.
 An expected passage remains visible for two minutes after its estimate,
-labelled "Jetzt" with its estimated time, not as an observed passage. This experimental
+labelled "Fährt jetzt vorbei" with its estimated time, not as an observed passage. This experimental
 background mode and touchscreen exit still need verification on the PW2; the
 Kindle home screen can still redraw over this framebuffer-based dashboard.
 
@@ -85,6 +85,11 @@ false positives. Automatic polling is optional; the latest snapshot is cached
 locally for offline recovery. The MVP does not snap coordinates to railway
 infrastructure or support detailed trip pages. This is not a safety-critical
 application.
+
+When both real-time and scheduled segment times are usable, a positive delay is
+estimated at the selected location by comparing the interpolated passing times.
+Arrows in the upcoming list point toward the named destination; they do not
+represent a compass direction.
 
 Transitous is a volunteer-run service. Check its current API and usage policy
 before repeated/permanent use. Requests identify the application and version
