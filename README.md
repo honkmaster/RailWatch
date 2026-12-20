@@ -84,14 +84,16 @@ then select **Railwatch → Open train dashboard**.
 
 ### First-launch checklist
 
-- Confirm KUAL and FBInk are installed and the Kindle has Wi-Fi.
-- Check that `documents/railwatch.json` has your location and contact email.
-- Eject the Kindle before disconnecting it, then open Railwatch from KUAL.
-- Check the data timestamp and try the experimental exit control. If needed,
-  use KUAL's **Stop dashboard** and **Restore sleep** recovery actions.
+1. Check that KUAL, FBInk and Wi-Fi are working.
+2. Verify your location and contact email in `documents/railwatch.json`.
+3. Eject and disconnect the Kindle, then select **Railwatch → Open train
+   dashboard** in KUAL.
+4. Check the data timestamp and try the exit control.
 
-Tap the train icon in the top-right to exit (experimental touchscreen support).
-Railwatch also listens for a short press of the physical power button to exit.
+## Exit and recovery
+
+Tap the train icon in the top-right or briefly press the physical power button
+to exit. Touchscreen support is experimental.
 When a separate power-button input is detected, it captures touchscreen input
 so taps do not operate the Kindle interface underneath. If the fallback cannot
 be detected or input capture fails, touches may still reach that interface.
@@ -101,6 +103,11 @@ dashboard** and **Railwatch → Restore sleep** are recovery actions in KUAL.
 If the touchscreen mapping or power service doesn't work, consult
 `extensions/Railwatch/railwatch.log`. A Kindle restart normally clears the
 temporary screensaver setting; no persistent system setting is changed.
+
+## Refresh and offline behavior
+
+### Manual refresh (default)
+
 The experimental framebuffer dashboard redraws at most every five minutes for
 ten minutes, without making additional network requests. The data timestamp
 indicates when the data was fetched; it is not the time the screen was last
@@ -112,6 +119,8 @@ snapshot is stored locally in `/extensions/Railwatch/cache.json`.
 Start it again in KUAL to refresh. To stop
 it early, return to KUAL and select **Railwatch → Stop dashboard**. The Kindle
 home screen may redraw over it; this is not yet a full foreground application.
+
+### Automatic refresh (optional)
 
 Automatic polling is opt-in: after coordinating automated use with Transitous,
 set `"automatic_refresh": true` in `documents/railwatch.json`. The map query
