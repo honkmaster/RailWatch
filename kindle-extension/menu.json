@@ -16,6 +16,13 @@
           "exitmenu": false,
           "refresh": true,
           "status": false
+        },
+        {
+          "name": "Restore sleep",
+          "action": "./recover-sleep.sh",
+          "exitmenu": false,
+          "refresh": true,
+          "status": false
         }
       ]
     }

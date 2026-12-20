@@ -19,7 +19,8 @@ test location; replace it with your own latitude and longitude if needed.
   "latitude": 53.0832,
   "longitude": 8.8131,
   "timezone": "Europe/Berlin",
-  "label": "Beispielstandort"
+  "label": "Beispielstandort",
+  "automatic_refresh": false
 }
 ```
 
@@ -29,11 +30,37 @@ Copy the contents of `kindle-extension/` and the compiled `railwatch` binary
 to `/extensions/Railwatch/` on the Kindle. Copy your location config to
 `/documents/railwatch.json`. Eject the Kindle cleanly, unplug it, open KUAL,
 then select **Railwatch → Open train dashboard**.
-The experimental framebuffer dashboard redraws its countdown every minute for
-up to ten minutes, without making additional network requests. Its data
-timestamp remains the original fetch time. Start it again to refresh. To stop
+Tap the train icon in the top-right to exit (experimental touchscreen support).
+The launcher temporarily disables the screensaver, preserving its previous
+setting, and restores it when the application exits. **Railwatch → Stop
+dashboard** and **Railwatch → Restore sleep** are recovery actions in KUAL.
+If the touchscreen mapping or power service doesn't work, consult
+`extensions/Railwatch/railwatch.log`. A Kindle restart normally clears the
+temporary screensaver setting; no persistent system setting is changed.
+The experimental framebuffer dashboard redraws at most every five minutes for
+ten minutes, without making additional network requests. The display time
+indicates when its countdown was last drawn; the data timestamp is the original
+fetch time. After ten minutes it displays a stale-data warning and stops
+redrawing, while keeping the screen awake until Railwatch is exited.
+If the next manual refresh fails, the last successful snapshot for the same
+coordinates is displayed as stale, without a countdown or position. The
+snapshot is stored locally in `/extensions/Railwatch/cache.json`.
+Start it again in KUAL to refresh. To stop
 it early, return to KUAL and select **Railwatch → Stop dashboard**. The Kindle
 home screen may redraw over it; this is not yet a full foreground application.
+
+Automatic polling is opt-in: after coordinating automated use with Transitous,
+set `"automatic_refresh": true` in `documents/railwatch.json`. The map query
+then runs every 1, 2, 5 or 15 minutes according to the time until the next
+passage (5, 15, 60 or more minutes respectively). Trip details are cached in
+memory for six hours. Errors trigger exponential backoff; Retry-After headers
+are respected. No-known-train defaults to 15 minutes. The screen redraws
+locally at most once per minute when a train is within 15 minutes, and
+otherwise every five minutes; these redraws do not themselves make API calls.
+An expected passage remains visible for two minutes after its estimate,
+labelled "Evtl. jetzt", not as an observed passage. This experimental
+background mode and touchscreen exit still need verification on the PW2; the
+Kindle home screen can still redraw over this framebuffer-based dashboard.
 
 ## Data and limitations
 
@@ -46,4 +73,6 @@ save train results offline, snap coordinates to railway infrastructure, or
 support detailed trip pages. This is not a safety-critical application.
 
 Transitous is a volunteer-run service. Check its current API and usage policy
-before repeated/permanent use. The Kindle must have Wi-Fi access.
+before repeated/permanent use. Requests identify the application and version
+and use `contact@example.org` as the contact address in the User-Agent. The Kindle
+must have Wi-Fi access.
