@@ -1,5 +1,9 @@
 # Logo sources
 
+These third-party logos and their PNG derivatives are not covered by
+Railwatch's MIT licence. Their original licences and applicable trademark
+restrictions continue to apply, including when bundled in the executable.
+
 The SVGs are from Wikimedia Commons:
 
 - `deutsche-bahn.svg`: [Deutsche Bahn AG-Logo.svg](https://commons.wikimedia.org/wiki/File:Deutsche_Bahn_AG-Logo.svg).

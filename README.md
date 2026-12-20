@@ -124,6 +124,18 @@ must have Wi-Fi access.
 
 ## Licences and attribution
 
-The bundled font's licence is in `assets/Inter-OFL.txt`; logo sources, licences,
-and trademark notes are in [`assets/LOGOS.md`](assets/LOGOS.md). No licence for
-the Railwatch source code is currently specified in this repository.
+Railwatch's original source code and documentation are licensed under the
+[MIT License](LICENSE).
+
+Third-party assets are **not** covered by the MIT licence:
+
+- The bundled Inter font is licensed under the SIL Open Font License; see
+  [`assets/Inter-OFL.txt`](assets/Inter-OFL.txt).
+- The provider and service logos (including their SVG sources and PNG
+  derivatives) have separate copyright and trademark conditions; see
+  [`assets/LOGOS.md`](assets/LOGOS.md). In particular, the ICE logo is licensed
+  under CC BY-SA 3.0 Germany and has attribution and share-alike requirements.
+
+The executable embeds these assets, so distributing it also requires complying
+with their applicable terms. The MIT licence grants no rights to the logos'
+trademarks.
