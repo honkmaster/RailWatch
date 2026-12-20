@@ -26,6 +26,13 @@ test location; replace it with your own latitude and longitude if needed.
 
 ## Install / launch
 
+On macOS, with [just](https://just.systems/), Rust, rustup with the
+`armv7-unknown-linux-musleabihf` target, and an ARM musl cross-compiler
+installed, run `just deploy` while the Kindle is mounted. It builds and copies
+the app and launcher, without changing the Kindle's existing configuration
+or cache. Set `KINDLE_VOLUME`, `KINDLE_LINKER`, or `RUSTUP` if your paths
+differ. `just --list` shows the other build, test, preview, and probe commands.
+
 Copy the contents of `kindle-extension/` and the compiled `railwatch` binary
 to `/extensions/Railwatch/` on the Kindle. Copy your location config to
 `/documents/railwatch.json`. Eject the Kindle cleanly, unplug it, open KUAL,
@@ -64,13 +71,14 @@ Kindle home screen can still redraw over this framebuffer-based dashboard.
 
 ## Data and limitations
 
-The app makes one request to Transitous when launched and estimates passage
+The app requests data from Transitous when launched and estimates passage
 times by interpolating along returned route geometry. Estimates are not GPS
 positions and may be inaccurate. Routes up to 500 metres from the selected
 coordinates are treated as candidates; nearby unrelated tracks can produce
-false positives. Current MVP does not poll automatically,
-save train results offline, snap coordinates to railway infrastructure, or
-support detailed trip pages. This is not a safety-critical application.
+false positives. Automatic polling is optional; the latest snapshot is cached
+locally for offline recovery. The MVP does not snap coordinates to railway
+infrastructure or support detailed trip pages. This is not a safety-critical
+application.
 
 Transitous is a volunteer-run service. Check its current API and usage policy
 before repeated/permanent use. Requests identify the application and version
