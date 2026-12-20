@@ -1,7 +1,9 @@
 //! Read-only power information for the Paperwhite 2.
 
 const CAPACITY: &str = "/sys/devices/system/wario_battery/wario_battery0/battery_capacity";
-const ONLINE: &str = "/sys/class/power_supply/max77696-charger/online";
+// On the PW2, charger/online can remain 1 with no cable attached; present
+// tracks the external charger, including when the battery reports Full.
+const PRESENT: &str = "/sys/class/power_supply/max77696-charger/present";
 const STATUS: &str = "/sys/class/power_supply/max77696-battery/status";
 const CHARGING: &str = "/sys/devices/system/wario_charger/wario_charger0/charging";
 
@@ -15,7 +17,7 @@ fn read_with(mut read: impl FnMut(&str) -> Option<String>) -> Power {
     let percentage = read(CAPACITY)
         .and_then(|value| value.trim().parse::<u8>().ok())
         .filter(|value| *value <= 100);
-    let connected = read(ONLINE)
+    let connected = read(PRESENT)
         .and_then(|value| match value.trim() {
             "1" => Some(true),
             "0" => Some(false),
@@ -58,15 +60,32 @@ mod tests {
     }
 
     #[test]
-    fn reads_online_and_valid_capacity() {
+    fn reads_present_and_valid_capacity() {
         assert_eq!(
-            sample(&[(ONLINE, "1\n"), (CAPACITY, "68\n"), (STATUS, "Discharging")]),
+            sample(&[
+                (PRESENT, "0\n"),
+                ("/sys/class/power_supply/max77696-charger/online", "1"),
+                (CAPACITY, "99\n"),
+                (STATUS, "Discharging"),
+                (CHARGING, "0")
+            ]),
             Power {
-                connected: Some(true),
-                percentage: Some(68)
+                connected: Some(false),
+                percentage: Some(99)
             }
         );
-        assert_eq!(sample(&[(ONLINE, "0")]).connected, Some(false));
+        assert_eq!(
+            sample(&[
+                (PRESENT, "1\n"),
+                (CAPACITY, "99\n"),
+                (STATUS, "Full"),
+                (CHARGING, "1")
+            ]),
+            Power {
+                connected: Some(true),
+                percentage: Some(99)
+            }
+        );
     }
 
     #[test]
