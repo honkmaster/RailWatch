@@ -1,4 +1,4 @@
-//! Experimental PW2 touchscreen exit. Events remain available to the Kindle UI.
+//! PW2 input: capture touches only when a separate power-button exit is available.
 #[cfg(target_os = "linux")]
 mod device {
     use std::fs::{File, OpenOptions};
@@ -12,6 +12,7 @@ mod device {
     const EV_ABS: u16 = 3;
     const SYN_REPORT: u16 = 0;
     const BTN_TOUCH: u16 = 330;
+    const KEY_POWER: u16 = 116;
     const ABS_X: u16 = 0;
     const ABS_Y: u16 = 1;
     const ABS_MT_POSITION_X: u16 = 53;
@@ -81,6 +82,11 @@ mod device {
             Some(Self { file, x_code, y_code, x_range, y_range, x: None, y: None, down: false })
         }
 
+        fn grab(&self) -> bool {
+            // EVIOCGRAB = _IOW('E', 0x90, int). Closing the fd releases the grab.
+            unsafe { libc::ioctl(self.file.as_raw_fd(), 0x40044590u32 as _, 1 as libc::c_int) == 0 }
+        }
+
         fn event(&mut self, kind: u16, code: u16, value: i32) -> bool {
             if kind == EV_KEY && code == BTN_TOUCH {
                 if value == 0 { self.down = false; self.x = None; self.y = None; }
@@ -103,6 +109,14 @@ mod device {
         }
     }
 
+    fn open_power(path: &str) -> Option<File> {
+        let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+        let keys = bits(&file, EV_KEY)?;
+        // A separate device is required: grabbing the touchscreen must not
+        // prevent the fallback power-button listener from receiving events.
+        if has(&keys, KEY_POWER) && !has(&keys, BTN_TOUCH) { Some(file) } else { None }
+    }
+
     pub fn spawn() {
         thread::spawn(|| {
             // Let the launch tap and Kindle's screen transition finish first.
@@ -110,28 +124,64 @@ mod device {
             let mut devices: Vec<_> = (0..32)
                 .filter_map(|i| TouchDevice::open(&format!("/dev/input/event{i}")))
                 .collect();
+            let mut power_devices: Vec<_> = (0..32)
+                .filter_map(|i| open_power(&format!("/dev/input/event{i}")))
+                .collect();
             if devices.is_empty() {
                 eprintln!("No supported touchscreen found; use KUAL Stop dashboard.");
-                return;
+            } else if power_devices.is_empty() {
+                eprintln!("No separate power-button device found; touchscreen capture disabled for safety.");
+            } else {
+                for device in &devices {
+                    if !device.grab() {
+                        eprintln!("Could not capture touchscreen; touches may reach the Kindle interface.");
+                    }
+                }
             }
-            let event_size = std::mem::size_of::<libc::timeval>() + 8;
+            if devices.is_empty() && power_devices.is_empty() { return; }
+            // The PW2 kernel uses the 32-bit evdev ABI even when musl's
+            // userspace timeval uses 64-bit time_t.
+            let event_time_size = std::mem::size_of::<libc::c_long>() * 2;
+            let event_size = event_time_size + 8;
             let mut fds: Vec<libc::pollfd> = devices.iter().map(|d| libc::pollfd {
                 fd: d.file.as_raw_fd(), events: libc::POLLIN, revents: 0,
-            }).collect();
+            }).chain(power_devices.iter().map(|f| libc::pollfd {
+                fd: f.as_raw_fd(), events: libc::POLLIN, revents: 0,
+            })).collect();
             loop {
                 let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
                 if ready <= 0 { continue; }
+                if fds.iter().skip(devices.len()).any(|fd| fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0) {
+                    eprintln!("Power-button listener unavailable; exiting to release touch capture.");
+                    std::process::exit(1);
+                }
                 for (device, fd) in devices.iter_mut().zip(fds.iter()) {
                     if fd.revents & libc::POLLIN == 0 { continue; }
                     let mut data = vec![0u8; event_size * 32];
                     if let Ok(count) = device.file.read(&mut data) {
                         for event in data[..count].chunks_exact(event_size) {
-                            let i = std::mem::size_of::<libc::timeval>();
+                            let i = event_time_size;
                             let kind = u16::from_ne_bytes([event[i], event[i + 1]]);
                             let code = u16::from_ne_bytes([event[i + 2], event[i + 3]]);
                             let value = i32::from_ne_bytes([event[i + 4], event[i + 5], event[i + 6], event[i + 7]]);
                             if device.event(kind, code, value) {
                                 eprintln!("Exit requested by touchscreen.");
+                                std::process::exit(0);
+                            }
+                        }
+                    }
+                }
+                for (device, fd) in power_devices.iter_mut().zip(fds.iter().skip(devices.len())) {
+                    if fd.revents & libc::POLLIN == 0 { continue; }
+                    let mut data = vec![0u8; event_size * 32];
+                    if let Ok(count) = device.read(&mut data) {
+                        for event in data[..count].chunks_exact(event_size) {
+                            let i = event_time_size;
+                            let kind = u16::from_ne_bytes([event[i], event[i + 1]]);
+                            let code = u16::from_ne_bytes([event[i + 2], event[i + 3]]);
+                            let value = i32::from_ne_bytes([event[i + 4], event[i + 5], event[i + 6], event[i + 7]]);
+                            if kind == EV_KEY && code == KEY_POWER && value == 1 {
+                                eprintln!("Exit requested by power button.");
                                 std::process::exit(0);
                             }
                         }
@@ -143,7 +193,7 @@ mod device {
 }
 
 fn in_exit_region(x: f64, y: f64) -> bool {
-    (0.84..=1.0).contains(&x) && (0.0..=0.11).contains(&y)
+    (0.84..=1.0).contains(&x) && (0.0..=0.14).contains(&y)
 }
 
 pub fn enable() {
@@ -157,6 +207,7 @@ mod tests {
     #[test]
     fn exit_region_is_in_top_right() {
         assert!(in_exit_region(0.94, 0.05));
+        assert!(in_exit_region(0.94, 0.12));
         assert!(!in_exit_region(0.5, 0.05));
         assert!(!in_exit_region(0.94, 0.5));
     }
