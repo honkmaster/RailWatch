@@ -11,6 +11,7 @@ pub(crate) fn config(lat: f64, lon: f64) -> Config {
         timezone: "Europe/Berlin".into(),
         label: String::new(),
         automatic_refresh: false,
+        contact_email: "test@example.org".into(),
     }
 }
 

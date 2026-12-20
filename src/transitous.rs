@@ -7,11 +7,16 @@ use crate::model::{Config, Passage};
 use crate::schedule::still_visible;
 
 const API: &str = "https://api.transitous.org/api/v6/map/trips";
-const USER_AGENT: &str = concat!(
-    "Railwatch/",
-    env!("CARGO_PKG_VERSION"),
-    " (Kindle; mailto:contact@example.org)"
-);
+fn user_agent(cfg: &Config) -> Result<String, String> {
+    if !cfg.valid_contact_email() {
+        return Err("Bitte contact_email in railwatch.json setzen.".into());
+    }
+    Ok(format!(
+        "Railwatch/{} (Kindle; mailto:{})",
+        env!("CARGO_PKG_VERSION"),
+        cfg.contact_email.trim()
+    ))
+}
 
 fn value_string(v: Option<&Value>) -> String {
     match v {
@@ -224,6 +229,7 @@ fn fetch(
     details: &mut HashMap<String, TripDetails>,
     diagnostics: bool,
 ) -> Result<Vec<Passage>, FetchError> {
+    let user_agent = user_agent(cfg)?;
     let now = Utc::now();
     let start = now - Duration::minutes(20);
     let end = now + Duration::minutes(120);
@@ -231,7 +237,7 @@ fn fetch(
     let min = format!("{:.5},{:.5}", cfg.latitude - pad, cfg.longitude + pad);
     let max = format!("{:.5},{:.5}", cfg.latitude + pad, cfg.longitude - pad);
     let body = ureq::get(API)
-        .set("User-Agent", USER_AGENT)
+        .set("User-Agent", &user_agent)
         .query("min", &min)
         .query("max", &max)
         .query("zoom", "13")
@@ -304,7 +310,7 @@ fn fetch(
             continue;
         }
         let response = ureq::get("https://api.transitous.org/api/v6/trip")
-            .set("User-Agent", USER_AGENT)
+            .set("User-Agent", &user_agent)
             .timeout(time::Duration::from_secs(8))
             .query("tripId", &passage.trip_id)
             .call();
@@ -354,6 +360,18 @@ mod tests {
     use super::*;
     use crate::test_support::{config, line};
     use serde_json::json;
+
+    #[test]
+    fn user_agent_requires_safe_configured_contact() {
+        let mut cfg = config(53.0, 8.0);
+        assert!(user_agent(&cfg)
+            .unwrap()
+            .contains("mailto:test@example.org"));
+        for invalid in ["", "invalid", "x@example.org\r\nInjected: yes", "a@b@c.org"] {
+            cfg.contact_email = invalid.into();
+            assert!(user_agent(&cfg).is_err());
+        }
+    }
 
     #[test]
     fn rejects_bus_and_impossible_times() {

@@ -46,9 +46,16 @@ and check that private files are not tracked before publishing.
   "longitude": 8.8131,
   "timezone": "Europe/Berlin",
   "label": "Beispielstandort",
+  "contact_email": "",
   "automatic_refresh": false
 }
 ```
+
+Set `contact_email` to your own contact email before running the app or a
+probe. It is included in the HTTP User-Agent sent to Transitous so its
+operators can contact the person responsible for the requests. Do not commit
+your private configuration. Existing installations must add this field to
+their Kindle configuration before upgrading.
 
 ## Install / launch
 
@@ -127,9 +134,8 @@ Arrows in the upcoming list point toward the named destination; they do not
 represent a compass direction.
 
 Transitous is a volunteer-run service. Check its current API and usage policy
-before repeated/permanent use. Requests identify the application and version
-and use `contact@example.org` as the contact address in the User-Agent. The Kindle
-must have Wi-Fi access.
+before repeated/permanent use. Requests identify the application, version, and
+configured contact email in the User-Agent. The Kindle must have Wi-Fi access.
 
 ## Licences and attribution
 

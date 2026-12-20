@@ -50,6 +50,15 @@ pub(crate) fn run() {
         }
         return;
     }
+    if !config.valid_contact_email() {
+        let message = "Bitte contact_email in railwatch.json setzen.";
+        if probe {
+            eprintln!("{message}");
+        } else {
+            draw_message("Kontaktadresse fehlt", message);
+        }
+        return;
+    }
     let tz = config
         .timezone
         .parse::<Tz>()
