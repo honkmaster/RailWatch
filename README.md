@@ -6,6 +6,27 @@ draw a grayscale image dashboard in Inter. It does not use the Kindle browser.
 Inter is distributed under the SIL Open Font License; see
 `assets/Inter-OFL.txt`.
 
+## Prerequisites and risks
+
+- A Kindle Paperwhite 2 (6th generation) with Wi-Fi. The project targets firmware
+  5.12.2.2; other devices and firmware versions are not established as
+  compatible.
+- A **jailbroken Kindle**, with KUAL installed and working. Jailbreaking and
+  installing KUAL are separate from Railwatch and are not provided here. The
+  method depends on the device and firmware; consult the
+  [MobileRead Kindle Developer's Corner](https://www.mobileread.com/forums/forumdisplay.php?f=150)
+  for current, device-specific guidance. Jailbreaking can damage the device or
+  affect its warranty; back up your data and proceed at your own risk.
+- FBInk installed at `/mnt/us/libkh/bin/fbink` on the Kindle. Railwatch does
+  not install or bundle it. Confirm that path exists before launching.
+- A computer with Rust (stable and rustup), `just`, and an ARM musl
+  cross-compiler for building the Kindle executable. The deployment recipe
+  below assumes macOS.
+
+This is experimental software. Touch capture, the power-button exit and
+background operation still need on-device verification; see the recovery notes
+below before running it.
+
 ## Coordinates
 
 Edit `config.example.json` and save it on the Kindle as
@@ -26,15 +47,20 @@ test location; replace it with your own latitude and longitude if needed.
 
 ## Install / launch
 
-On macOS, with [just](https://just.systems/), Rust, rustup with the
-`armv7-unknown-linux-musleabihf` target, and an ARM musl cross-compiler
-installed, run `just deploy` while the Kindle is mounted. It builds and copies
+On macOS, install the Rust target with
+`rustup target add armv7-unknown-linux-musleabihf --toolchain stable`. With
+[just](https://just.systems/) and `arm-linux-musleabihf-gcc` available, run
+`just deploy` while the Kindle is mounted. It builds and copies
 the app and launcher, without changing the Kindle's existing configuration
 or cache. Set `KINDLE_VOLUME`, `KINDLE_LINKER`, or `RUSTUP` if your paths
 differ. `just --list` shows the other build, test, preview, and probe commands.
+The deployment recipe expects `documents` and `extensions` directories on the
+mounted Kindle.
 
-Copy the contents of `kindle-extension/` and the compiled `railwatch` binary
-to `/extensions/Railwatch/` on the Kindle. Copy your location config to
+Alternatively, run `just kindle-build`, then manually copy the contents of
+`kindle-extension/` and `target/armv7-unknown-linux-musleabihf/release/railwatch-kindle`
+(renamed to `railwatch`) to `/extensions/Railwatch/` on the Kindle.
+For either installation method, copy your location config to
 `/documents/railwatch.json`. Eject the Kindle cleanly, unplug it, open KUAL,
 then select **Railwatch → Open train dashboard**.
 Tap the train icon in the top-right to exit (experimental touchscreen support).
@@ -95,3 +121,9 @@ Transitous is a volunteer-run service. Check its current API and usage policy
 before repeated/permanent use. Requests identify the application and version
 and use `contact@example.org` as the contact address in the User-Agent. The Kindle
 must have Wi-Fi access.
+
+## Licences and attribution
+
+The bundled font's licence is in `assets/Inter-OFL.txt`; logo sources, licences,
+and trademark notes are in [`assets/LOGOS.md`](assets/LOGOS.md). No licence for
+the Railwatch source code is currently specified in this repository.
