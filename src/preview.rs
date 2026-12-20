@@ -7,11 +7,16 @@ pub(crate) fn render_preview(args: &[String]) {
     let cfg: Config =
         serde_json::from_str(include_str!("../config.example.json")).expect("example config");
     let now = Utc::now();
-    let sample = ["Oldenburg Hbf", "Bremen Hbf", "Osnabrück", "Wilhelmshaven"];
+    let sample = [
+        ("Norddeich Mole", "Hannover Hbf", "Verden (Aller)", "RE 1"),
+        ("Bremen-Vegesack", "Verden (Aller)", "Bremen Hbf", "RS 1"),
+        ("Bremerhaven-Lehe", "Hannover Hbf", "Bremen Hbf", "RE 8"),
+        ("Oldenburg Hbf", "Bremen Hbf", "Bremen Hbf", "RS 3"),
+    ];
     let passages: Vec<Passage> = sample
         .iter()
         .enumerate()
-        .map(|(i, to)| Passage {
+        .map(|(i, &(to, origin, from, line))| Passage {
             at: now
                 + Duration::seconds(if i == 0 && args.iter().any(|arg| arg == "--now") {
                     -30
@@ -28,7 +33,7 @@ pub(crate) fn render_preview(args: &[String]) {
             } else if i == 0 && args.iter().any(|arg| arg == "--long") {
                 "RE1 (4411)".into()
             } else {
-                ["RE 1", "RS 3", "RE 18", "RE 1"][i].into()
+                line.into()
             },
             train: String::new(),
             operator: if i == 0 && !args.iter().any(|arg| arg == "--nwb") {
@@ -37,10 +42,10 @@ pub(crate) fn render_preview(args: &[String]) {
                 "NordWestBahn".into()
             },
             trip_id: String::new(),
-            destination: (*to).into(),
-            origin: "Oldenburg Hbf".into(),
-            from: "Wüsting".into(),
-            to: (*to).into(),
+            destination: to.into(),
+            origin: origin.into(),
+            from: from.into(),
+            to: to.into(),
             quality: "Echtzeitprognose".into(),
             delay_seconds: Some(300),
             distance: 173.0,
