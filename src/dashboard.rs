@@ -196,10 +196,11 @@ pub(crate) fn render(
             let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
             let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
             let badge_x = (66.0 + (elapsed / total).clamp(0.0, 1.0) * 295.0) as i32;
-            c.rect(badge_x - 30, 421, 60, 44, 28);
-            let marker_size = fit_text(&c, line, 18.0, 48.0);
-            let label_x = badge_x - (c.text_width(line, marker_size) / 2.0) as i32;
-            c.bold(line, label_x, 450, marker_size, 250);
+            c.rect(badge_x - 45, 421, 90, 44, 28);
+            let marker = format!("{line} →");
+            let marker_size = fit_text(&c, &marker, 21.0, 78.0);
+            let label_x = badge_x - (c.text_width(&marker, marker_size) / 2.0) as i32;
+            c.bold(&marker, label_x, 450, marker_size, 250);
         }
         let origin = if next.origin.is_empty() {
             &next.from
@@ -326,7 +327,7 @@ mod tests {
     #[test]
     fn fitted_train_label_stays_within_badge() {
         let c = canvas::Canvas::new(758, 1024);
-        let label = "RE 1234567890";
+        let label = "RE 1234567890 →";
         let size = fit_text(&c, label, 28.0, 109.0);
         assert!(c.text_width(label, size) <= 110.0);
     }
