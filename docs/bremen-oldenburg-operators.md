@@ -18,7 +18,7 @@ precedence over any line-level generalization.
   [DB IC56 service information](https://verkehrslage.bahnhof.de/de/detail/3bfd7f5f-9eae-42c4-a00e-d9fec8603037).
 
 RE18 serves the Oldenburg–Wilhelmshaven corridor but should not be assumed
-to pass the Beispielstandort observation point on the Oldenburg–Bremen line. The VBN
+to pass an observation point on the Oldenburg–Bremen line. The VBN
 [corridor timetable](https://www.vbn.de/service/linienfahrplaene) lists
 multiple services and operators; it does not establish that every service
 crosses every observation point.

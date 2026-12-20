@@ -55,3 +55,11 @@ deploy: kindle-build
     cp kindle-extension/config.xml kindle-extension/menu.json kindle-extension/run.sh kindle-extension/stop.sh kindle-extension/supervisor.sh kindle-extension/restore-sleep.sh kindle-extension/recover-sleep.sh "{{kindle_volume}}/extensions/Railwatch/"
     cmp "target/{{kindle_target}}/release/railwatch-kindle" "{{kindle_volume}}/extensions/Railwatch/railwatch"
     @echo "Deployed. Eject the Kindle before disconnecting it."
+
+# Explicitly replace the Kindle's location config with the private local file.
+deploy-config:
+    @mount | grep -F ' on {{kindle_volume}} ' >/dev/null || { echo "Kindle volume is not mounted: {{kindle_volume}}" >&2; exit 1; }
+    @test -d "{{kindle_volume}}/documents" || { echo "Kindle documents directory is missing" >&2; exit 1; }
+    @test -f config.local.json || { echo "Create config.local.json first" >&2; exit 1; }
+    cp config.local.json "{{kindle_volume}}/documents/railwatch.json"
+    @echo "Location config replaced on Kindle. Eject before disconnecting."

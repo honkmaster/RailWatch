@@ -6,6 +6,10 @@ draw a grayscale image dashboard in Inter. It does not use the Kindle browser.
 Inter is distributed under the SIL Open Font License; see
 `assets/Inter-OFL.txt`.
 
+![Railwatch dashboard preview with synthetic train data](docs/preview.png)
+
+The preview uses synthetic data and a public example location.
+
 ## Prerequisites and risks
 
 - A Kindle Paperwhite 2 (6th generation) with Wi-Fi. The project targets firmware
@@ -29,14 +33,15 @@ below before running it.
 
 ## Coordinates
 
-Edit `config.example.json` and save it on the Kindle as
-`documents/railwatch.json`. The coordinate in the example is the supplied
-test location; replace it with your own latitude and longitude if needed.
+Copy `config.example.json` to `config.local.json` and edit the copy for your
+location. The example uses the public location of Bremen Hbf, not a home
+address. `config.local.json` is ignored by Git; keep backups of it separately
+and check that private files are not tracked before publishing.
 
 ```json
 {
   "version": 1,
-  "name": "Zuhause",
+  "name": "Bremen Hbf",
   "latitude": 53.0832,
   "longitude": 8.8131,
   "timezone": "Europe/Berlin",
@@ -55,13 +60,17 @@ the app and launcher, without changing the Kindle's existing configuration
 or cache. Set `KINDLE_VOLUME`, `KINDLE_LINKER`, or `RUSTUP` if your paths
 differ. `just --list` shows the other build, test, preview, and probe commands.
 The deployment recipe expects `documents` and `extensions` directories on the
-mounted Kindle.
+mounted Kindle. To install or replace your private location configuration
+explicitly, run `just deploy-config`; this **overwrites**
+`documents/railwatch.json` with `config.local.json`. Ordinary `just deploy`
+does not overwrite it.
 
 Alternatively, run `just kindle-build`, then manually copy the contents of
 `kindle-extension/` and `target/armv7-unknown-linux-musleabihf/release/railwatch-kindle`
 (renamed to `railwatch`) to `/extensions/Railwatch/` on the Kindle.
-For either installation method, copy your location config to
-`/documents/railwatch.json`. Eject the Kindle cleanly, unplug it, open KUAL,
+For either installation method, install your location config with
+`just deploy-config` or manually copy it to `/documents/railwatch.json`.
+Eject the Kindle cleanly, unplug it, open KUAL,
 then select **Railwatch → Open train dashboard**.
 Tap the train icon in the top-right to exit (experimental touchscreen support).
 Railwatch also listens for a short press of the physical power button to exit.
