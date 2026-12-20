@@ -90,6 +90,10 @@ then select **Railwatch → Open train dashboard**.
    dashboard** in KUAL.
 4. Check the data timestamp and try the exit control.
 
+The footer shows the battery percentage and, when detectable, whether external
+power is connected. Readings update when the dashboard redraws; missing or
+ambiguous power readings are left unknown.
+
 ## Exit and recovery
 
 Tap the train icon in the top-right or briefly press the physical power button

@@ -5,6 +5,7 @@ mod canvas;
 mod dashboard;
 mod geometry;
 mod model;
+mod power;
 mod preview;
 mod schedule;
 mod touch;

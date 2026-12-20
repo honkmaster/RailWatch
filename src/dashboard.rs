@@ -5,6 +5,7 @@ use std::process::Command;
 use crate::branding::{self, Brand};
 use crate::canvas;
 use crate::model::{Config, Passage};
+use crate::power;
 use crate::schedule::still_visible;
 
 const FBINK: &str = "/mnt/us/libkh/bin/fbink";
@@ -278,6 +279,55 @@ pub(crate) fn render(
         24.0,
         85,
     );
+    let power = power::read();
+    {
+        let connected = power.connected;
+        let percentage = power.percentage;
+        let label = percentage.map(|p| format!("{p}%")).unwrap_or_default();
+        let label_x = 716 - c.text_width(&label, 24.0).ceil() as i32;
+        if percentage.is_some() {
+            c.text(&label, label_x, 969, 24.0, 85);
+        }
+        let icon_right = if percentage.is_some() {
+            label_x - 9
+        } else {
+            716
+        };
+        match connected {
+            Some(true) => {
+                let x = icon_right - 30;
+                // Side-facing plug: two pins, a rounded body, and a short cord.
+                c.line(x + 1, 955, x + 7, 955, 1, 85);
+                c.line(x + 1, 963, x + 7, 963, 1, 85);
+                c.line(x + 8, 951, x + 8, 967, 1, 85);
+                c.line(x + 8, 951, x + 16, 951, 1, 85);
+                c.line(x + 16, 951, x + 21, 954, 1, 85);
+                c.line(x + 21, 954, x + 23, 959, 1, 85);
+                c.line(x + 23, 959, x + 21, 964, 1, 85);
+                c.line(x + 21, 964, x + 16, 967, 1, 85);
+                c.line(x + 16, 967, x + 8, 967, 1, 85);
+                c.line(x + 23, 959, x + 29, 959, 1, 85);
+            }
+            Some(false) if percentage.is_some() => {
+                let x = icon_right - 30;
+                // Rounded horizontal battery, with a small inset charge bar.
+                c.line(x + 3, 951, x + 23, 951, 1, 85);
+                c.line(x + 3, 967, x + 23, 967, 1, 85);
+                c.line(x + 1, 953, x + 1, 965, 1, 85);
+                c.line(x + 25, 953, x + 25, 965, 1, 85);
+                c.line(x + 2, 952, x + 3, 951, 1, 85);
+                c.line(x + 23, 951, x + 24, 952, 1, 85);
+                c.line(x + 2, 966, x + 3, 967, 1, 85);
+                c.line(x + 23, 967, x + 24, 966, 1, 85);
+                c.line(x + 28, 956, x + 28, 962, 1, 85);
+                let fill = i32::from(percentage.unwrap()) * 18 / 100;
+                if fill > 0 {
+                    c.rect(x + 4, 955, fill, 9, 85);
+                }
+            }
+            _ => {}
+        }
+    }
     let attribution = if displayed_brand == Some(Brand::Ice) {
         "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors · ICE: CellarDoor85, CC BY-SA 3.0 DE"
     } else {
