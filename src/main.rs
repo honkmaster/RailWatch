@@ -1,4 +1,5 @@
 mod app;
+mod branding;
 mod cache;
 mod canvas;
 mod dashboard;

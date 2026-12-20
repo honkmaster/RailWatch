@@ -2,6 +2,7 @@ use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Tz;
 use std::process::Command;
 
+use crate::branding::{self, Brand};
 use crate::canvas;
 use crate::model::{Config, Passage};
 use crate::schedule::still_visible;
@@ -35,21 +36,6 @@ fn short(text: &str, max: usize) -> String {
         format!("{}…", text.chars().take(max - 1).collect::<String>())
     } else {
         text
-    }
-}
-
-fn operator_logo(operator: &str) -> Option<(&'static [u8], usize, usize)> {
-    let operator = operator.to_lowercase();
-    if operator.contains("nordwestbahn") {
-        Some((include_bytes!("../assets/nordwestbahn.png"), 190, 66))
-    } else if operator.contains("deutsche bahn")
-        || operator == "db"
-        || operator.starts_with("db regio")
-        || operator.starts_with("db fernverkehr")
-    {
-        Some((include_bytes!("../assets/deutsche-bahn.png"), 80, 56))
-    } else {
-        None
     }
 }
 
@@ -107,6 +93,7 @@ pub(crate) fn render(
         .collect();
     let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
     let stale = offline || Utc::now() - fetched >= Duration::minutes(stale_after);
+    let mut displayed_brand = None;
     if stale {
         c.bold(
             if offline {
@@ -121,9 +108,18 @@ pub(crate) fn render(
         );
         c.text("Bitte in KUAL neu laden.", 42, 300, 27.0, 80);
     } else if let Some(next) = upcoming.first() {
-        if let Some((logo, width, height)) = operator_logo(&next.operator) {
-            if let Err(error) = c.logo(logo, 716 - width as i32, 145, width, height) {
-                eprintln!("Operator logo could not be rendered: {error}");
+        if let Some(brand) = branding::select(&next.line, &next.operator) {
+            let logo = brand.logo();
+            if let Err(error) = c.logo(
+                logo.bytes,
+                716 - logo.width as i32,
+                145,
+                logo.width,
+                logo.height,
+            ) {
+                eprintln!("Logo could not be rendered: {error}");
+            } else {
+                displayed_brand = Some(brand);
             }
         }
         let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
@@ -259,7 +255,11 @@ pub(crate) fn render(
         85,
     );
     c.text_right("Zeit und Position geschätzt", 716, 952, 21.0, 85);
-    let attribution = "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors";
+    let attribution = if displayed_brand == Some(Brand::Ice) {
+        "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors · ICE: CellarDoor85, CC BY-SA 3.0 DE"
+    } else {
+        "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors"
+    };
     let attribution_size = fit_text(&c, attribution, 15.0, 674.0);
     c.text(attribution, 42, 995, attribution_size, 85);
     c.save(path)
@@ -284,21 +284,6 @@ pub(crate) fn draw(
 mod tests {
     use super::*;
     use crate::test_support::example_passage;
-
-    #[test]
-    fn operator_logos_require_an_identified_operator() {
-        assert!(operator_logo("NordWestBahn").is_some());
-        assert!(operator_logo("DB Regio AG").is_some());
-        assert!(operator_logo("DB Fernverkehr AG").is_some());
-        assert!(operator_logo("Unknown operator").is_none());
-        assert!(operator_logo("").is_none());
-        for name in ["DB Regio", "NordWestBahn"] {
-            let (image, width, height) = operator_logo(name).unwrap();
-            assert!(canvas::Canvas::new(758, 1024)
-                .logo(image, 0, 0, width, height)
-                .is_ok());
-        }
-    }
 
     #[test]
     fn retains_train_number_separately_from_line() {

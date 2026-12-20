@@ -19,7 +19,13 @@ pub(crate) fn render_preview(args: &[String]) {
                     (4 + i as i64 * 16) * 60
                 }),
             segment_departure: now - Duration::minutes(4),
-            line: if i == 0 && args.iter().any(|arg| arg == "--long") {
+            line: if i == 0 && args.iter().any(|arg| arg == "--ice") {
+                "ICE 123".into()
+            } else if i == 0 && args.iter().any(|arg| arg == "--ic") {
+                "IC56 (52037)".into()
+            } else if i == 0 && args.iter().any(|arg| arg == "--rs") {
+                "RS3".into()
+            } else if i == 0 && args.iter().any(|arg| arg == "--long") {
                 "RE1 (4411)".into()
             } else {
                 ["RE 1", "RS 3", "RE 18", "RE 1"][i].into()

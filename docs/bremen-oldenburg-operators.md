@@ -23,15 +23,18 @@ to pass the Beispielstandort observation point on the Oldenburg–Bremen line. T
 multiple services and operators; it does not establish that every service
 crosses every observation point.
 
-The UI shows the DB or NordWestBahn mark only when the trip details explicitly
-identify that operator. Unknown operators are not assigned a logo.
+The UI prefers service marks for ICE, IC, and RS-prefixed Regio-S-Bahn lines;
+otherwise it shows DB or NordWestBahn only when trip details explicitly
+identify that operator. Unknown services/operators are not assigned a logo.
 
 The source SVGs come from Wikimedia Commons:
 
 - [Deutsche Bahn AG-Logo.svg](https://commons.wikimedia.org/wiki/File:Deutsche_Bahn_AG-Logo.svg)
 - [NordWestBahn 2016 logo.svg](https://commons.wikimedia.org/wiki/File:NordWestBahn_2016_logo.svg)
+- [IC-Logo.svg](https://commons.wikimedia.org/wiki/File:IC-Logo.svg)
+- [ICE-Logo.svg](https://commons.wikimedia.org/wiki/File:ICE-Logo.svg)
+- [Regio-S-Bahn Bremen logo](https://commons.wikimedia.org/wiki/File:Logo_Regio_S_Bahn_Bremen.svg)
 
-The PNGs were rasterized from the SVGs for the Kindle; the display renders
-them in monochrome. Commons describes these text logos as public domain due to
-their simplicity, but separately notes that trademark restrictions can apply.
-Check the source pages and trademark conditions before redistributing.
+The display renders these marks in monochrome. Their licences and trademark
+caveats are recorded in `assets/LOGOS.md`; in particular the ICE logo is
+licensed under CC BY-SA 3.0 Germany.

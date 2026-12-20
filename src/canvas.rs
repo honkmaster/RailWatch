@@ -171,7 +171,7 @@ impl Canvas {
                         let strength = if darkest > 220 {
                             0
                         } else {
-                            (255 - darkest) as u32
+                            ((255 - darkest) as u32 * 2).min(255)
                         };
                         ink += strength * u32::from(alpha) / 255;
                         samples += 1;
