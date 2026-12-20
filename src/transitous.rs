@@ -79,11 +79,11 @@ fn make_passage(segment: &Value, cfg: &Config) -> Option<Passage> {
         (Some(a), Some(b))
             if realtime && b > a && total / (b - a).num_seconds() as f64 <= 125.0 =>
         {
-            (a, b, "Echtzeit-Schätzung")
+            (a, b, "Echtzeitprognose")
         }
         _ => match (scheduled_start, scheduled_end) {
             (Some(a), Some(b)) if b > a && total / (b - a).num_seconds() as f64 <= 125.0 => {
-                (a, b, "Fahrplan-Schätzung")
+                (a, b, "Nach Fahrplan")
             }
             _ => return None,
         },
@@ -370,7 +370,7 @@ mod tests {
             "trips": [{"tripId":"test", "displayName":"RS3"}]
         });
         let passage = make_passage(&segment, &config(53.0, 8.005)).unwrap();
-        assert_eq!(passage.quality, "Fahrplan-Schätzung");
+        assert_eq!(passage.quality, "Nach Fahrplan");
         let expected = timestamp(Some(&json!("2026-12-19T23:05:00Z"))).unwrap();
         assert!((passage.at - expected).num_seconds().abs() <= 1);
         assert!(make_passage(&segment, &config(53.01, 8.005)).is_none());

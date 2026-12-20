@@ -77,7 +77,9 @@ Kindle home screen can still redraw over this framebuffer-based dashboard.
 
 The app requests data from Transitous when launched and estimates passage
 times by interpolating along returned route geometry. Estimates are not GPS
-positions and may be inaccurate. Routes up to 500 metres from the selected
+positions and may be inaccurate. “Echtzeitprognose” means the estimate uses
+real-time timetable updates; “Nach Fahrplan” means it uses scheduled times only.
+Neither indicates a live train position. Routes up to 500 metres from the selected
 coordinates are treated as candidates; nearby unrelated tracks can produce
 false positives. Automatic polling is optional; the latest snapshot is cached
 locally for offline recovery. The MVP does not snap coordinates to railway

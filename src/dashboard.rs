@@ -67,6 +67,14 @@ fn fit_text(c: &canvas::Canvas, text: &str, preferred: f32, max_width: f32) -> f
     }
 }
 
+fn quality_label(quality: &str) -> &str {
+    match quality {
+        "Echtzeit-Schätzung" => "Echtzeitprognose",
+        "Fahrplan-Schätzung" => "Nach Fahrplan",
+        other => other,
+    }
+}
+
 pub(crate) fn render(
     cfg: &Config,
     tz: Tz,
@@ -152,11 +160,12 @@ pub(crate) fn render(
         );
         let quality = if next.at <= display_now {
             format!(
-                "Erwartet {} · Schätzung",
-                next.at.with_timezone(&tz).format("%H:%M")
+                "Erwartet {} · {}",
+                next.at.with_timezone(&tz).format("%H:%M"),
+                quality_label(&next.quality)
             )
         } else {
-            next.quality.clone()
+            quality_label(&next.quality).to_string()
         };
         let detail = match number {
             Some(n) => format!("Zug {n} · {quality}"),
@@ -274,6 +283,13 @@ pub(crate) fn draw(
 mod tests {
     use super::*;
     use crate::test_support::example_passage;
+
+    #[test]
+    fn cached_quality_labels_use_current_wording() {
+        assert_eq!(quality_label("Echtzeit-Schätzung"), "Echtzeitprognose");
+        assert_eq!(quality_label("Fahrplan-Schätzung"), "Nach Fahrplan");
+        assert_eq!(quality_label("Echtzeitprognose"), "Echtzeitprognose");
+    }
 
     #[test]
     fn retains_train_number_separately_from_line() {

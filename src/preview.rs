@@ -41,7 +41,7 @@ pub(crate) fn render_preview(args: &[String]) {
             origin: "Oldenburg Hbf".into(),
             from: "Wüsting".into(),
             to: (*to).into(),
-            quality: "Echtzeit-Schätzung".into(),
+            quality: "Echtzeitprognose".into(),
             distance: 173.0,
         })
         .collect();
