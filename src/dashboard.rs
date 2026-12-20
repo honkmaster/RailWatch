@@ -103,6 +103,15 @@ fn delay_label(seconds: Option<i64>) -> Option<String> {
     (minutes > 0).then(|| format!("+{minutes} Min."))
 }
 
+fn marker_progress(now: DateTime<Utc>, departure: DateTime<Utc>, at: DateTime<Utc>) -> Option<f64> {
+    if now < departure {
+        return None;
+    }
+    let total = (at - departure).num_seconds().max(1) as f64;
+    let elapsed = (now - departure).num_seconds().max(0) as f64;
+    Some((elapsed / total).clamp(0.0, 1.0))
+}
+
 /// Compare the train's local heading to the configured direction of the
 /// diagram's right side. Near-perpendicular geometry is ambiguous.
 fn travels_right(track_direction: Option<f64>, local_bearing: Option<f64>) -> Option<bool> {
@@ -239,14 +248,11 @@ pub(crate) fn render(
             c.rect(377, 446 + i * 7, 3, 4, 35);
         }
         let now = Utc::now();
-        if now >= next.segment_departure && now <= next.at {
-            let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
-            let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
-            let progress = (elapsed / total).clamp(0.0, 1.0);
+        if let Some(progress) = marker_progress(now, next.segment_departure, next.at) {
             let badge_x = if right {
-                (66.0 + progress * 295.0) as i32
+                (66.0 + progress * 312.0) as i32
             } else {
-                (694.0 - progress * 295.0) as i32
+                (694.0 - progress * 316.0) as i32
             };
             c.rect(badge_x - 45, 446, 90, 44, 28);
             let marker = if right {
@@ -491,10 +497,7 @@ pub(crate) fn render_landscape(
         for i in 0..6 {
             c.rect(267, 492 + i * 7, 3, 4, 80);
         }
-        if now >= next.segment_departure && now <= next.at {
-            let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
-            let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
-            let progress = (elapsed / total).clamp(0.0, 1.0);
+        if let Some(progress) = marker_progress(now, next.segment_departure, next.at) {
             let x = if right {
                 (64.0 + progress * 204.0) as i32
             } else {
@@ -689,6 +692,25 @@ mod tests {
         assert_eq!(delay_label(Some(-300)), None);
         assert_eq!(delay_label(Some(29)), None);
         assert_eq!(delay_label(Some(300)), Some("+5 Min.".to_string()));
+    }
+
+    #[test]
+    fn marker_stays_at_passing_point_after_expected_time() {
+        let departure = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let at = departure + Duration::minutes(10);
+        assert_eq!(
+            marker_progress(departure - Duration::seconds(1), departure, at),
+            None
+        );
+        assert_eq!(
+            marker_progress(departure + Duration::minutes(5), departure, at),
+            Some(0.5)
+        );
+        assert_eq!(marker_progress(at, departure, at), Some(1.0));
+        assert_eq!(
+            marker_progress(at + Duration::minutes(2), departure, at),
+            Some(1.0)
+        );
     }
 
     #[test]
