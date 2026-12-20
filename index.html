@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railwatch</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:20px/1.35 Georgia,serif}main{max-width:760px;margin:auto;padding:24px}header{border-bottom:3px solid;padding-bottom:12px;margin-bottom:20px}h1{font-size:38px;margin:0}small,.muted{color:#444}h2{font-size:24px;margin:20px 0 8px}label{display:block;font-weight:bold;margin:10px 0 4px}input{font:20px Georgia;padding:12px;width:100%;border:2px solid #333;border-radius:4px}button{font:bold 20px Georgia;padding:13px 18px;background:#111;color:white;border:0;border-radius:4px;margin:12px 8px 8px 0}button.secondary{background:white;color:#111;border:2px solid}#status{padding:10px;border:1px solid #777;margin:12px 0}.card{border:2px solid #222;padding:12px;margin:12px 0}.line{font-size:26px;font-weight:bold}.time{font-size:30px;font-weight:bold}.tag{border:1px solid;padding:2px 6px;font:16px sans-serif}.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.foot{font:14px/1.4 sans-serif;border-top:1px solid #777;margin-top:24px;padding-top:12px}a{color:#111}@media(max-width:500px){main{padding:16px}.row{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body><main>
+<header><h1>RAILWATCH</h1><small>Nearby passenger trains · estimates, not live GPS</small></header>
+<section id="setup">
+<h2>Observation point</h2>
+<p>Enter the coordinates of the railway point you want to monitor. Use decimal degrees.</p>
+<label for="lat">Latitude</label><input id="lat" type="number" step="any" inputmode="decimal" placeholder="53.17983">
+<label for="lon">Longitude</label><input id="lon" type="number" step="any" inputmode="decimal" placeholder="8.20116">
+<button id="save">Save point</button><button id="refresh" class="secondary">Refresh trains</button>
+</section>
+<div id="status" role="status">Enter coordinates and save your observation point.</div>
+<section><div class="row"><h2>Upcoming passages</h2><span id="updated" class="muted"></span></div><div id="results"></div></section>
+<footer class="foot">Route and timetable data: <a href="https://transitous.org/">Transitous</a> · Estimates are interpolated between stop events and may be inaccurate. No train position is measured. Not for safety-critical use. Coordinates stay in this browser; queries are sent to Transitous.</footer>
+</main>
+<script>
+(function(){
+var $=function(id){return document.getElementById(id)}, point=null;
+try{point=JSON.parse(localStorage.getItem('railwatch-point')||'null')}catch(e){}
+if(point){$('lat').value=point.lat;$('lon').value=point.lon}
+function setStatus(s){$('status').textContent=s}
+function distance(a,b){var R=6371000,p=Math.PI/180,d1=(b[0]-a[0])*p,d2=(b[1]-a[1])*p,x=Math.sin(d1/2)*Math.sin(d1/2)+Math.cos(a[0]*p)*Math.cos(b[0]*p)*Math.sin(d2/2)*Math.sin(d2/2);return 2*R*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))}
+function decode(s){var pts=[],i=0,lat=0,lon=0;while(i<s.length){var r=0,b,sh=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);lat+=r&1?~(r>>1):r>>1;r=0;sh=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);lon+=r&1?~(r>>1):r>>1;pts.push([lat/1e5,lon/1e5])}return pts}
+function project(p,a,b){var scale=Math.cos(p[0]*Math.PI/180)*111320, ax=a[1]*scale,ay=a[0]*111320,bx=b[1]*scale,by=b[0]*111320,px=p[1]*scale,py=p[0]*111320,dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy||1))),q=[(ay+t*dy)/111320,(ax+t*dx)/scale];return {d:distance(p,q),t:t}}
+function parseTime(v){if(!v)return NaN;if(typeof v==='number')return v*1000;var n=Date.parse(v);return n}
+function passage(seg){var g=seg.polyline&&typeof seg.polyline==='string'?decode(seg.polyline):[];if(g.length<2)return null;var best={d:1e9,index:0,t:0};for(var i=0;i<g.length-1;i++){var z=project([point.lat,point.lon],g[i],g[i+1]);if(z.d<best.d)best={d:z.d,index:i,t:z.t}}if(best.d>120)return null;
+var dep=parseTime(seg.departure),arr=parseTime(seg.arrival),sdep=parseTime(seg.scheduledDeparture),sarr=parseTime(seg.scheduledArrival),rt=dep>0&&arr>dep,base=rt?dep:sdep,end=rt?arr:sarr;if(!(base>0&&end>base))return null;
+var lengths=[],total=0,along=0;for(i=0;i<g.length-1;i++){var d=distance(g[i],g[i+1]);lengths.push(d);total+=d;if(i<best.index)along+=d}along+=lengths[best.index]*best.t;if(!total)return null;
+return {at:base+(end-base)*along/total,quality:rt?'Real-time estimate':'Scheduled estimate',from:seg.from&&seg.from.name||'Previous stop',to:seg.to&&seg.to.name||'Next stop',line:seg.displayName||seg.routeShortName||'',operator:seg.agencyName||'',d:best.d,trips:seg.trips||[]}}
+function fetchTrains(){if(!point){setStatus('Save valid coordinates first.');return}setStatus('Fetching nearby rail journeys…');$('results').innerHTML='';
+var now=new Date(),start=new Date(now.getTime()-30*60000),end=new Date(now.getTime()+120*60000),delta=.035;
+var lo=(point.lat-delta)+','+(point.lon+delta),hi=(point.lat+delta)+','+(point.lon-delta);
+var url='https://api.transitous.org/api/v6/map/trips?min='+encodeURIComponent(lo)+'&max='+encodeURIComponent(hi)+'&zoom=13&startTime='+encodeURIComponent(start.toISOString())+'&endTime='+encodeURIComponent(end.toISOString())+'&precision=5';
+fetch(url).then(function(r){if(!r.ok)throw Error('Transitous returned HTTP '+r.status);return r.json()}).then(function(data){var segs=data.trips||data.segments||data; if(!Array.isArray(segs))throw Error('Unexpected response format');var out=[];
+segs.forEach(function(s){var m=String(s.mode||'').toUpperCase();if(m&&!(/RAIL|TRAIN|SUBURBAN/.test(m)))return;var p=passage(s);if(p&&p.at>=now.getTime()-5*60000)out.push({s:s,p:p})});
+out.sort(function(a,b){return a.p.at-b.p.at});if(!out.length){$('results').innerHTML='<p>No matching train passages found in the next two hours. This may also mean the feed or route geometry is incomplete.</p>';setStatus('Query completed · no matching passages');return}
+out=out.slice(0,12);out.forEach(function(x){var p=x.p,mins=Math.round((p.at-Date.now())/60000),train=p.line||'Passenger train';var card=document.createElement('article');card.className='card';card.innerHTML='<div class="row"><span class="line"></span><span class="tag"></span></div><div class="time"></div><div class="direction"></div><small class="quality"></small>';card.querySelector('.line').textContent=train;card.querySelector('.tag').textContent=p.quality;card.querySelector('.time').textContent=mins<=0?'Due / passed':new Date(p.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' · in '+mins+' min';card.querySelector('.direction').textContent=p.from+' → '+p.to+(p.operator?' · '+p.operator:'');card.querySelector('.quality').textContent='Route proximity '+Math.round(p.d)+' m · estimate only';$('results').appendChild(card)});
+$('updated').textContent='Updated '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});setStatus('Found '+out.length+' candidate passage(s). Review the estimate and data quality.')}).catch(function(e){setStatus('Could not load live data: '+e.message+'. Check Wi-Fi, browser support and Transitous availability.');$('results').innerHTML='<p>Last successful results, if any, are not available offline yet.</p>'})}
+$('save').onclick=function(){var a=parseFloat($('lat').value),b=parseFloat($('lon').value);if(!isFinite(a)||!isFinite(b)||a < -90||a>90||b < -180||b>180){setStatus('Enter a valid latitude (−90 to 90) and longitude (−180 to 180).');return}point={lat:a,lon:b};try{localStorage.setItem('railwatch-point',JSON.stringify(point))}catch(e){}setStatus('Point saved: '+a.toFixed(5)+', '+b.toFixed(5));fetchTrains()};
+$('refresh').onclick=fetchTrains;if(point)fetchTrains()
+})();
+</script></body></html>
