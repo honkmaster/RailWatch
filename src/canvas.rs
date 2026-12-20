@@ -18,7 +18,8 @@ impl Canvas {
             font: Font::from_bytes(
                 include_bytes!("../assets/Inter.ttf") as &[u8],
                 FontSettings::default(),
-            ).expect("bundled font"),
+            )
+            .expect("bundled font"),
         }
     }
 
@@ -27,7 +28,8 @@ impl Canvas {
             return;
         }
         let p = &mut self.pixels[y as usize * self.width + x as usize];
-        *p = ((u32::from(*p) * (255 - u32::from(alpha)) + u32::from(color) * u32::from(alpha)) / 255) as u8;
+        *p = ((u32::from(*p) * (255 - u32::from(alpha)) + u32::from(color) * u32::from(alpha))
+            / 255) as u8;
     }
 
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u8) {
@@ -85,7 +87,9 @@ impl Canvas {
     }
 
     pub fn text_width(&self, text: &str, size: f32) -> f32 {
-        text.chars().map(|ch| self.font.metrics(ch, size).advance_width).sum()
+        text.chars()
+            .map(|ch| self.font.metrics(ch, size).advance_width)
+            .sum()
     }
 
     pub fn text(&mut self, text: &str, x: i32, baseline: i32, size: f32, color: u8) {
@@ -96,7 +100,12 @@ impl Canvas {
             let y0 = baseline - metrics.height as i32 - metrics.ymin;
             for y in 0..metrics.height {
                 for x in 0..metrics.width {
-                    self.pixel(x0 + x as i32, y0 + y as i32, color, bitmap[y * metrics.width + x]);
+                    self.pixel(
+                        x0 + x as i32,
+                        y0 + y as i32,
+                        color,
+                        bitmap[y * metrics.width + x],
+                    );
                 }
             }
             pen += metrics.advance_width;
@@ -110,7 +119,14 @@ impl Canvas {
 
     /// Composite a supplied light-background logo as neutral black ink. Bright
     /// pixels become transparent, so the image fits the e-ink background.
-    pub fn logo(&mut self, source: &[u8], x: i32, y: i32, width: usize, height: usize) -> Result<(), String> {
+    pub fn logo(
+        &mut self,
+        source: &[u8],
+        x: i32,
+        y: i32,
+        width: usize,
+        height: usize,
+    ) -> Result<(), String> {
         let mut decoder = png::Decoder::new(Cursor::new(source));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
@@ -130,25 +146,39 @@ impl Canvas {
                 let mut ink = 0u32;
                 let mut samples = 0u32;
                 let x0 = dx * source_width / width;
-                let x1 = ((dx + 1) * source_width / width).max(x0 + 1).min(source_width);
+                let x1 = ((dx + 1) * source_width / width)
+                    .max(x0 + 1)
+                    .min(source_width);
                 let y0 = dy * source_height / height;
-                let y1 = ((dy + 1) * source_height / height).max(y0 + 1).min(source_height);
+                let y1 = ((dy + 1) * source_height / height)
+                    .max(y0 + 1)
+                    .min(source_height);
                 for sy in y0..y1 {
                     for sx in x0..x1 {
                         let index = (sy * source_width + sx) * channels;
                         let (darkest, alpha) = match channels {
-                            4 => (pixels[index].min(pixels[index + 1]).min(pixels[index + 2]), pixels[index + 3]),
-                            3 => (pixels[index].min(pixels[index + 1]).min(pixels[index + 2]), 255),
+                            4 => (
+                                pixels[index].min(pixels[index + 1]).min(pixels[index + 2]),
+                                pixels[index + 3],
+                            ),
+                            3 => (
+                                pixels[index].min(pixels[index + 1]).min(pixels[index + 2]),
+                                255,
+                            ),
                             2 => (pixels[index], pixels[index + 1]),
                             _ => (pixels[index], 255),
                         };
-                        let strength = if darkest > 220 { 0 } else { (255 - darkest) as u32 };
+                        let strength = if darkest > 220 {
+                            0
+                        } else {
+                            (255 - darkest) as u32
+                        };
                         ink += strength * u32::from(alpha) / 255;
                         samples += 1;
                     }
                 }
-                if samples > 0 {
-                    self.pixel(x + dx as i32, y + dy as i32, 25, (ink / samples) as u8);
+                if let Some(average) = ink.checked_div(samples) {
+                    self.pixel(x + dx as i32, y + dy as i32, 25, average as u8);
                 }
             }
         }
@@ -163,10 +193,13 @@ impl Canvas {
 
     pub fn save(&self, path: &str) -> Result<(), String> {
         let file = File::create(path).map_err(|e| e.to_string())?;
-        let mut encoder = png::Encoder::new(BufWriter::new(file), self.width as u32, self.height as u32);
+        let mut encoder =
+            png::Encoder::new(BufWriter::new(file), self.width as u32, self.height as u32);
         encoder.set_color(png::ColorType::Grayscale);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(&self.pixels).map_err(|e| e.to_string())
+        writer
+            .write_image_data(&self.pixels)
+            .map_err(|e| e.to_string())
     }
 }

@@ -1,0 +1,320 @@
+use chrono::{DateTime, Duration, Utc};
+use chrono_tz::Tz;
+use std::process::Command;
+
+use crate::canvas;
+use crate::model::{Config, Passage};
+use crate::schedule::still_visible;
+
+const FBINK: &str = "/mnt/us/libkh/bin/fbink";
+
+pub(crate) fn draw_message(title: &str, detail: &str) {
+    let mut c = canvas::Canvas::new(758, 1024);
+    c.bold("Zugradar", 42, 60, 42.0, 15);
+    c.train_icon(668, 56);
+    c.rect(42, 130, 674, 2, 60);
+    c.bold(title, 42, 245, 42.0, 20);
+    c.text(detail, 42, 305, 24.0, 75);
+    let path = "/tmp/railwatch-screen.png";
+    if c.save(path).is_ok() {
+        let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
+    }
+}
+
+pub(crate) fn draw_error(message: &str) {
+    eprintln!("{message}");
+    draw_message(
+        "Daten nicht verfügbar",
+        "WLAN prüfen und in KUAL neu laden.",
+    );
+}
+
+fn short(text: &str, max: usize) -> String {
+    let text = text.replace("(Oldb)", "").replace(" Hauptbahnhof", " Hbf");
+    if text.chars().count() > max {
+        format!("{}…", text.chars().take(max - 1).collect::<String>())
+    } else {
+        text
+    }
+}
+
+fn operator_logo(operator: &str) -> Option<(&'static [u8], usize, usize)> {
+    let operator = operator.to_lowercase();
+    if operator.contains("nordwestbahn") {
+        Some((include_bytes!("../assets/nordwestbahn.png"), 190, 66))
+    } else if operator.contains("deutsche bahn")
+        || operator == "db"
+        || operator.starts_with("db regio")
+        || operator.starts_with("db fernverkehr")
+    {
+        Some((include_bytes!("../assets/deutsche-bahn.png"), 80, 56))
+    } else {
+        None
+    }
+}
+
+fn line_and_number(p: &Passage) -> (&str, Option<&str>) {
+    let display = p.line.trim();
+    if let Some((line, suffix)) = display.rsplit_once(" (") {
+        if let Some(number) = suffix.strip_suffix(')') {
+            if !line.is_empty() && !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())
+            {
+                return (line, Some(number));
+            }
+        }
+    }
+    let number = p.train.trim();
+    let number = if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) {
+        Some(number)
+    } else {
+        None
+    };
+    (display, number)
+}
+
+fn fit_text(c: &canvas::Canvas, text: &str, preferred: f32, max_width: f32) -> f32 {
+    let width = c.text_width(text, preferred);
+    if width <= max_width || width == 0.0 {
+        preferred
+    } else {
+        preferred * max_width / width
+    }
+}
+
+pub(crate) fn render(
+    cfg: &Config,
+    tz: Tz,
+    passages: &[Passage],
+    fetched: DateTime<Utc>,
+    offline: bool,
+    path: &str,
+) -> Result<(), String> {
+    let mut c = canvas::Canvas::new(758, 1024);
+    c.bold("Zugradar", 42, 60, 42.0, 15);
+    c.train_icon(668, 56);
+    let subtitle = if cfg.label.is_empty() {
+        cfg.name.clone()
+    } else {
+        cfg.label.clone()
+    };
+    c.text(&short(&subtitle, 35), 42, 104, 27.0, 80);
+    c.rect(42, 130, 674, 2, 60);
+    c.text("NÄCHSTE VORBEIFAHRT", 42, 178, 26.0, 20);
+    let display_now = Utc::now();
+    let upcoming: Vec<_> = passages
+        .iter()
+        .filter(|p| still_visible(p.at, display_now))
+        .collect();
+    let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
+    let stale = offline || Utc::now() - fetched >= Duration::minutes(stale_after);
+    if stale {
+        c.bold(
+            if offline {
+                "Keine Verbindung"
+            } else {
+                "Daten veraltet"
+            },
+            42,
+            250,
+            48.0,
+            20,
+        );
+        c.text("Bitte in KUAL neu laden.", 42, 300, 27.0, 80);
+    } else if let Some(next) = upcoming.first() {
+        if let Some((logo, width, height)) = operator_logo(&next.operator) {
+            if let Err(error) = c.logo(logo, 716 - width as i32, 145, width, height) {
+                eprintln!("Operator logo could not be rendered: {error}");
+            }
+        }
+        let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
+        if next.at <= display_now {
+            c.bold("Jetzt", 42, 275, 80.0, 10);
+        } else {
+            c.bold(&format!("In {mins} Min."), 42, 275, 80.0, 10);
+        }
+        c.rect(42, 298, 125, 68, 28);
+        let (line, number) = line_and_number(next);
+        let size = fit_text(&c, line, 28.0, 109.0);
+        let line_x = 104 - (c.text_width(line, size) / 2.0) as i32;
+        c.text(line, line_x, 343, size, 250);
+        let direction = if next.destination.is_empty() {
+            &next.to
+        } else {
+            &next.destination
+        };
+        let prefix = if next.destination.is_empty() {
+            "Nächster Halt: "
+        } else {
+            "Richtung "
+        };
+        c.text(
+            &format!("{}{}", prefix, short(direction, 22)),
+            184,
+            325,
+            29.0,
+            20,
+        );
+        let quality = if next.at <= display_now {
+            format!(
+                "Erwartet {} · Schätzung",
+                next.at.with_timezone(&tz).format("%H:%M")
+            )
+        } else {
+            next.quality.clone()
+        };
+        let detail = match number {
+            Some(n) => format!("Zug {n} · {quality}"),
+            None => quality,
+        };
+        let detail_size = fit_text(&c, &detail, 23.0, 532.0);
+        c.text(&detail, 184, 358, detail_size, 85);
+        c.text(&short(&cfg.name, 18), 320, 413, 20.0, 35);
+        c.rect(66, 442, 628, 3, 35);
+        c.circle(66, 443, 7, 35);
+        c.circle(694, 443, 7, 35);
+        for i in 0..6 {
+            c.rect(377, 421 + i * 7, 3, 4, 35);
+        }
+        let now = Utc::now();
+        if now >= next.segment_departure && now <= next.at {
+            let total = (next.at - next.segment_departure).num_seconds().max(1) as f64;
+            let elapsed = (now - next.segment_departure).num_seconds().max(0) as f64;
+            let badge_x = (66.0 + (elapsed / total).clamp(0.0, 1.0) * 295.0) as i32;
+            c.rect(badge_x - 30, 421, 60, 44, 28);
+            let marker_size = fit_text(&c, line, 18.0, 48.0);
+            let label_x = badge_x - (c.text_width(line, marker_size) / 2.0) as i32;
+            c.bold(line, label_x, 450, marker_size, 250);
+        }
+        let origin = if next.origin.is_empty() {
+            &next.from
+        } else {
+            &next.origin
+        };
+        let destination = if next.destination.is_empty() {
+            &next.to
+        } else {
+            &next.destination
+        };
+        c.text(&short(origin, 22), 66, 493, 22.0, 50);
+        c.text_right(&short(destination, 22), 694, 493, 22.0, 50);
+        c.text(
+            &format!(
+                "Anzeige {} · Schätzung",
+                Utc::now().with_timezone(&tz).format("%H:%M")
+            ),
+            42,
+            525,
+            18.0,
+            85,
+        );
+    } else {
+        c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
+        c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
+    }
+    c.rect(42, 553, 674, 2, 60);
+    c.text(
+        if stale {
+            "LETZTE DATEN (VERALTET)"
+        } else {
+            "WEITERE ZÜGE"
+        },
+        42,
+        603,
+        26.0,
+        20,
+    );
+    for (i, p) in upcoming.iter().skip(1).take(3).enumerate() {
+        let local = p.at.with_timezone(&tz);
+        let y = 665 + i as i32 * 82;
+        let destination = if p.destination.is_empty() {
+            format!("via {}", p.to)
+        } else {
+            p.destination.clone()
+        };
+        let destination = short(&destination, 22);
+        let (line, number) = line_and_number(p);
+        let train = match number {
+            Some(n) => format!("{line} ({n})"),
+            None => line.to_string(),
+        };
+        let left = format!("{}  {}", local.format("%H:%M"), train);
+        let right_width = c.text_width(&destination, 29.0);
+        let left_width = (716.0 - right_width - 24.0 - 42.0).max(80.0);
+        let left_size = fit_text(&c, &left, 29.0, left_width);
+        c.text(&left, 42, y, left_size, 20);
+        c.text_right(&destination, 716, y, 29.0, 20);
+        c.rect(42, y + 28, 674, 1, 150);
+    }
+    let age = Utc::now() - fetched;
+    let status = if offline || age >= Duration::minutes(stale_after) {
+        "Letzter Abruf"
+    } else {
+        "Datenstand"
+    };
+    c.text(
+        &format!("{} {}", status, fetched.with_timezone(&tz).format("%H:%M")),
+        42,
+        952,
+        21.0,
+        85,
+    );
+    c.text_right("Zeit und Position geschätzt", 716, 952, 21.0, 85);
+    let attribution = "Daten: https://transitous.org/sources/ · © OpenStreetMap contributors";
+    let attribution_size = fit_text(&c, attribution, 15.0, 674.0);
+    c.text(attribution, 42, 995, attribution_size, 85);
+    c.save(path)
+}
+
+pub(crate) fn draw(
+    cfg: &Config,
+    tz: Tz,
+    passages: &[Passage],
+    fetched: DateTime<Utc>,
+    offline: bool,
+) {
+    let path = "/tmp/railwatch-screen.png";
+    if let Err(e) = render(cfg, tz, passages, fetched, offline, path) {
+        draw_error(&format!("Bildfehler: {e}"));
+        return;
+    }
+    let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::example_passage;
+
+    #[test]
+    fn operator_logos_require_an_identified_operator() {
+        assert!(operator_logo("NordWestBahn").is_some());
+        assert!(operator_logo("DB Regio AG").is_some());
+        assert!(operator_logo("DB Fernverkehr AG").is_some());
+        assert!(operator_logo("Unknown operator").is_none());
+        assert!(operator_logo("").is_none());
+        for name in ["DB Regio", "NordWestBahn"] {
+            let (image, width, height) = operator_logo(name).unwrap();
+            assert!(canvas::Canvas::new(758, 1024)
+                .logo(image, 0, 0, width, height)
+                .is_ok());
+        }
+    }
+
+    #[test]
+    fn retains_train_number_separately_from_line() {
+        let from_display = example_passage("RE1 (4411)", "9999");
+        assert_eq!(line_and_number(&from_display), ("RE1", Some("4411")));
+        let from_details = example_passage("RS3", "083389");
+        assert_eq!(line_and_number(&from_details), ("RS3", Some("083389")));
+        let non_number = example_passage("ICE 3 (Ersatz)", "not a number");
+        assert_eq!(line_and_number(&non_number), ("ICE 3 (Ersatz)", None));
+    }
+
+    #[test]
+    fn fitted_train_label_stays_within_badge() {
+        let c = canvas::Canvas::new(758, 1024);
+        let label = "RE 1234567890";
+        let size = fit_text(&c, label, 28.0, 109.0);
+        assert!(c.text_width(label, size) <= 110.0);
+    }
+}
