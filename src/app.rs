@@ -5,6 +5,7 @@ use std::{env, thread, time};
 use crate::cache::{load_snapshot, save_snapshot};
 use crate::dashboard::{draw, draw_error, draw_message, draw_message_oriented, flash_screen};
 use crate::model::Config;
+use crate::model::Passage;
 use crate::preview::render_preview;
 use crate::schedule::{poll_interval, still_visible};
 use crate::touch;
@@ -17,6 +18,40 @@ fn refresh_if_due(last: &mut time::Instant) {
         flash_screen();
         *last = time::Instant::now();
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::example_passage;
+
+    #[test]
+    fn only_empty_results_with_visible_previous_passages_are_suspicious() {
+        let now = Utc::now();
+        let mut passage = example_passage("RE 1", "1234");
+        passage.at = now + Duration::minutes(10);
+        assert!(contradicts_previous(
+            &[],
+            std::slice::from_ref(&passage),
+            now
+        ));
+        assert!(!contradicts_previous(
+            std::slice::from_ref(&passage),
+            std::slice::from_ref(&passage),
+            now
+        ));
+        assert!(!contradicts_previous(&[], &[], now));
+        passage.at = now - Duration::minutes(3);
+        assert!(!contradicts_previous(&[], &[passage], now));
+    }
+}
+
+fn contradicts_previous(
+    passages: &[Passage],
+    previous: &[Passage],
+    now: chrono::DateTime<Utc>,
+) -> bool {
+    passages.is_empty() && previous.iter().any(|p| still_visible(p.at, now))
 }
 
 pub(crate) fn run() {
@@ -49,6 +84,7 @@ pub(crate) fn run() {
             return;
         }
     };
+    let mut unconfirmed = false;
     if config.version != 1
         || !config.latitude.is_finite()
         || !(-90.0..=90.0).contains(&config.latitude)
@@ -142,7 +178,14 @@ pub(crate) fn run() {
     loop {
         refresh_if_due(&mut last_full_refresh);
         if let Some(ref current) = snapshot {
-            draw(&config, tz, &current.passages, current.fetched_at, offline);
+            draw(
+                &config,
+                tz,
+                &current.passages,
+                current.fetched_at,
+                offline,
+                unconfirmed,
+            );
         } else {
             draw_error(
                 "Keine gespeicherten Daten.",
@@ -209,20 +252,39 @@ pub(crate) fn run() {
             refresh_if_due(&mut last_full_refresh);
             if started.elapsed() < delay {
                 if let Some(ref current) = snapshot {
-                    draw(&config, tz, &current.passages, current.fetched_at, offline);
+                    draw(
+                        &config,
+                        tz,
+                        &current.passages,
+                        current.fetched_at,
+                        offline,
+                        unconfirmed,
+                    );
                 }
             }
         }
         match provider.fetch(&config, false) {
             Ok(passages) => {
-                snapshot = Some(save_snapshot(&config, passages, Utc::now()));
-                failures = 0;
+                let now = Utc::now();
+                if snapshot
+                    .as_ref()
+                    .is_some_and(|s| contradicts_previous(&passages, &s.passages, now))
+                {
+                    eprintln!("Leere Antwort widerspricht vorherigen Vorbeifahrten; erneuter Versuch folgt.");
+                    unconfirmed = true;
+                    failures = failures.saturating_add(1);
+                } else {
+                    snapshot = Some(save_snapshot(&config, passages, now));
+                    unconfirmed = false;
+                    failures = 0;
+                }
                 retry_delay = None;
                 offline = false;
             }
             Err(error) => {
                 eprintln!("{}", error.message);
                 offline = true;
+                unconfirmed = false;
                 failures = failures.saturating_add(1);
                 retry_delay = error.retry_after;
                 if matches!(error.status, Some(400..=499))

@@ -92,6 +92,7 @@ pub(crate) fn render_preview(args: &[String]) {
             &passages,
             now,
             false,
+            false,
             path,
             false,
         )
@@ -103,6 +104,7 @@ pub(crate) fn render_preview(args: &[String]) {
             chrono_tz::Europe::Berlin,
             &passages,
             now,
+            false,
             false,
             "preview.png",
         )

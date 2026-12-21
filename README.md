@@ -168,6 +168,10 @@ memory for six hours. Errors trigger exponential backoff; Retry-After headers
 are respected. No-known-train defaults to 15 minutes. The screen redraws
 locally at most once per minute when a train is within 15 minutes, and
 otherwise every five minutes; these redraws do not themselves make API calls.
+If an empty response contradicts still-upcoming passages from the previous
+snapshot, the app retains those data as unconfirmed and retries with backoff
+(starting at about one minute). Once none of those passages remain visible,
+an empty response is accepted as normal.
 An expected passage remains visible for two minutes after its estimate,
 labelled "Vorbeifahrt erwartet" with its estimated time, not as an observed passage. This experimental
 background mode and touchscreen exit still need verification on the PW2; the

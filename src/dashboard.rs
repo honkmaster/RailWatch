@@ -145,10 +145,11 @@ pub(crate) fn render(
     passages: &[Passage],
     fetched: DateTime<Utc>,
     offline: bool,
+    unconfirmed: bool,
     path: &str,
 ) -> Result<(), String> {
     if cfg.orientation == Orientation::Landscape {
-        return render_landscape(cfg, tz, passages, fetched, offline, path, true);
+        return render_landscape(cfg, tz, passages, fetched, offline, unconfirmed, path, true);
     }
     let mut c = canvas::Canvas::new(758, 1024);
     c.bold("Zugradar", 42, 60, 42.0, 15);
@@ -167,12 +168,14 @@ pub(crate) fn render(
         .filter(|p| still_visible(p.at, display_now))
         .collect();
     let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
-    let stale = offline || Utc::now() - fetched >= Duration::minutes(stale_after);
+    let stale = offline || unconfirmed || Utc::now() - fetched >= Duration::minutes(stale_after);
     let mut displayed_brand = None;
     if stale {
         c.bold(
             if offline {
                 "Keine Verbindung"
+            } else if unconfirmed {
+                "Daten unbestätigt"
             } else {
                 "Daten veraltet"
             },
@@ -336,7 +339,7 @@ pub(crate) fn render(
         c.rect(42, y + 28, 674, 1, 150);
     }
     let age = Utc::now() - fetched;
-    let status = if offline || age >= Duration::minutes(stale_after) {
+    let status = if offline || unconfirmed || age >= Duration::minutes(stale_after) {
         "Letzter Abruf"
     } else {
         "Datenstand"
@@ -413,6 +416,7 @@ pub(crate) fn render_landscape(
     passages: &[Passage],
     fetched: DateTime<Utc>,
     offline: bool,
+    unconfirmed: bool,
     path: &str,
     rotate: bool,
 ) -> Result<(), String> {
@@ -434,11 +438,13 @@ pub(crate) fn render_landscape(
         .filter(|p| still_visible(p.at, now))
         .collect();
     let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
-    let stale = offline || now - fetched >= Duration::minutes(stale_after);
+    let stale = offline || unconfirmed || now - fetched >= Duration::minutes(stale_after);
     let mut displayed_brand = None;
     if stale {
         let label = if offline {
             "Keine Verbindung"
+        } else if unconfirmed {
+            "Daten unbestätigt"
         } else {
             "Daten veraltet"
         };
@@ -676,9 +682,10 @@ pub(crate) fn draw(
     passages: &[Passage],
     fetched: DateTime<Utc>,
     offline: bool,
+    unconfirmed: bool,
 ) {
     let path = SCREEN_PATH;
-    if let Err(e) = render(cfg, tz, passages, fetched, offline, path) {
+    if let Err(e) = render(cfg, tz, passages, fetched, offline, unconfirmed, path) {
         eprintln!("Bildfehler: {e}");
         draw_message_oriented("Bildfehler", "Bitte in KUAL neu starten.", cfg.orientation);
         return;
@@ -766,6 +773,7 @@ mod tests {
             chrono_tz::Europe::Berlin,
             &[passage],
             Utc::now(),
+            false,
             false,
             path.to_str().unwrap(),
             true,
