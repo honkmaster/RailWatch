@@ -13,6 +13,7 @@ pub(crate) fn config(lat: f64, lon: f64) -> Config {
         timezone: "Europe/Berlin".into(),
         label: String::new(),
         automatic_refresh: false,
+        frontlight_off: false,
         contact_email: "test@example.org".into(),
     }
 }

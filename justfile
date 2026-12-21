@@ -56,7 +56,7 @@ deploy: kindle-build
     @test -d "{{kindle_volume}}/documents" && test -d "{{kindle_volume}}/extensions" || { echo "Kindle documents or extensions directory is missing" >&2; exit 1; }
     mkdir -p "{{kindle_volume}}/extensions/Railwatch"
     cp "target/{{kindle_target}}/release/railwatch-kindle" "{{kindle_volume}}/extensions/Railwatch/railwatch"
-    cp kindle-extension/config.xml kindle-extension/menu.json kindle-extension/run.sh kindle-extension/stop.sh kindle-extension/supervisor.sh kindle-extension/restore-sleep.sh kindle-extension/recover-sleep.sh "{{kindle_volume}}/extensions/Railwatch/"
+    cp kindle-extension/config.xml kindle-extension/menu.json kindle-extension/run.sh kindle-extension/stop.sh kindle-extension/supervisor.sh kindle-extension/restore-sleep.sh kindle-extension/recover-sleep.sh kindle-extension/restore-frontlight.sh kindle-extension/recover-frontlight.sh "{{kindle_volume}}/extensions/Railwatch/"
     cmp "target/{{kindle_target}}/release/railwatch-kindle" "{{kindle_volume}}/extensions/Railwatch/railwatch"
     @echo "Deployed. Eject the Kindle before disconnecting it."
 

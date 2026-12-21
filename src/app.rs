@@ -118,6 +118,9 @@ pub(crate) fn run() {
         .parse::<Tz>()
         .unwrap_or(chrono_tz::Europe::Berlin);
     if !probe {
+        if config.frontlight_off {
+            crate::frontlight::disable();
+        }
         touch::enable(config.display_mode == crate::model::DisplayMode::Landscape);
         thread::sleep(time::Duration::from_secs(3));
         draw_message_oriented(

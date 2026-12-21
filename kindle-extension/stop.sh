@@ -20,4 +20,7 @@ if [ -f "$pidfile" ]; then
     rm -f "$pidfile"
 fi
 cd /mnt/us/extensions/Railwatch || exit 1
-./restore-sleep.sh
+result=0
+./restore-sleep.sh || result=1
+./restore-frontlight.sh || result=1
+exit "$result"

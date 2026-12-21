@@ -26,6 +26,7 @@ cleanup() {
         wait "$child" 2>/dev/null
     fi
     ./restore-sleep.sh
+    ./restore-frontlight.sh
     lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1 || true
     if [ -f /tmp/railwatch.pid ] && [ "$(cat /tmp/railwatch.pid)" = "$$" ]; then
         rm -f /tmp/railwatch.pid

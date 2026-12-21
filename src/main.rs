@@ -3,6 +3,7 @@ mod branding;
 mod cache;
 mod canvas;
 mod dashboard;
+mod frontlight;
 mod geometry;
 mod model;
 mod power;

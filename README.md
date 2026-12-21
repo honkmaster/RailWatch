@@ -63,6 +63,7 @@ and check that private files are not tracked before publishing.
   "label": "Beispielstandort",
   "contact_email": "",
   "automatic_refresh": false,
+  "frontlight_off": false,
   "display_mode": "portrait",
   "track_direction": null
 }
@@ -87,6 +88,17 @@ the Kindle (or edit `config.local.json` and explicitly run `just deploy-config`)
 and restart Railwatch. Landscape rotates Railwatch's image, not the Kindle's
 system display; turn the Kindle counterclockwise to view it. If the exit icon 
 does not respond, use the physical power button or the KUAL stop action.
+
+### Frontlight
+
+To turn the Paperwhite 2 frontlight fully off while Railwatch runs, set
+`"frontlight_off": true`. The app saves the current hardware brightness and
+requests zero; its supervisor attempts to restore the saved value on exit.
+This is opt-in and does not install a system patch. **Railwatch → Restore
+frontlight** in KUAL stops the dashboard and retries restoration if necessary.
+The recovery value is stored temporarily in `/tmp` and does not survive a
+reboot. The Kindle's power service may override the request. Failures are
+written to `railwatch.log`.
 
 ### Automatic refresh
 

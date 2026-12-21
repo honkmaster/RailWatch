@@ -23,6 +23,8 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) automatic_refresh: bool,
     #[serde(default)]
+    pub(crate) frontlight_off: bool,
+    #[serde(default)]
     pub(crate) contact_email: String,
     #[serde(default, alias = "orientation")]
     pub(crate) display_mode: DisplayMode,

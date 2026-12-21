@@ -23,6 +23,13 @@
           "exitmenu": false,
           "refresh": true,
           "status": false
+        },
+        {
+          "name": "Restore frontlight",
+          "action": "./recover-frontlight.sh",
+          "exitmenu": false,
+          "refresh": true,
+          "status": false
         }
       ]
     }

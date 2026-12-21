@@ -7,6 +7,7 @@
   "label": "Beispielstandort",
   "contact_email": "",
   "automatic_refresh": false,
+  "frontlight_off": false,
   "display_mode": "portrait",
   "track_direction": null
 }
