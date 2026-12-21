@@ -101,6 +101,17 @@ pub(crate) fn render_preview(args: &[String]) {
         p.destination = "Oldenburg".into();
         p.local_bearing = Some(270.0);
     }
+    if shared && args.iter().any(|arg| arg == "--long-shared") {
+        let p = &mut passages[0];
+        p.line = "RE1".into();
+        p.origin = "Hannover Hauptbahnhof".into();
+        p.destination = "Norddeich(Norden) Mole".into();
+        p.local_bearing = Some(270.0);
+        let p = &mut passages[1];
+        p.line = "RS30".into();
+        p.origin = "Bremen Hbf".into();
+        p.destination = "Bad Zwischenahn".into();
+    }
     if args.iter().any(|arg| arg == "--before") {
         for p in passages.iter_mut().take(if shared { 2 } else { 1 }) {
             p.segment_departure = now + Duration::minutes(2);

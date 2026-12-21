@@ -10,6 +10,7 @@ use crate::schedule::still_visible;
 
 const FBINK: &str = "/mnt/us/libkh/bin/fbink";
 const SCREEN_PATH: &str = "/tmp/railwatch-screen.png";
+const LARGE_SHARED_ROUTE_SPACING: i32 = 310;
 
 pub(crate) fn flash_screen() {
     match Command::new(FBINK)
@@ -223,7 +224,7 @@ fn draw_large(
     let mut displayed_ice = None;
     for (i, p) in trains.iter().enumerate() {
         let line_y = if shared.is_some() {
-            455 + i as i32 * 285
+            455 + i as i32 * LARGE_SHARED_ROUTE_SPACING
         } else {
             570
         };
@@ -238,53 +239,50 @@ fn draw_large(
             &p.destination
         };
         let direction = travels_right(cfg.track_direction, p.local_bearing);
-        let (left, right, left_label, right_label) = if direction == Some(false) {
-            (
-                destination,
-                origin,
-                if p.destination.is_empty() {
-                    "NÄCHSTER HALT"
-                } else {
-                    "NACH"
-                },
-                if p.origin.is_empty() { "AB" } else { "VON" },
-            )
+        let origin_on_right = direction == Some(false);
+        let origin_label = if p.origin.is_empty() { "AB" } else { "VON" };
+        let destination_label = if p.destination.is_empty() {
+            "NÄCHSTER HALT"
         } else {
-            (
-                origin,
-                destination,
-                if p.origin.is_empty() { "AB" } else { "VON" },
-                if p.destination.is_empty() {
-                    "NÄCHSTER HALT"
-                } else {
-                    "NACH"
-                },
-            )
+            "NACH"
         };
-        c.text(
-            left_label,
-            42,
-            line_y - if shared.is_some() { 120 } else { 150 },
-            27.0,
-            80,
-        );
+        let origin_label_y = line_y - if shared.is_some() { 120 } else { 150 };
+        if origin_on_right {
+            c.text_right(origin_label, 716, origin_label_y, 27.0, 80);
+        } else {
+            c.text(origin_label, 42, origin_label_y, 27.0, 80);
+        }
         let brand = branding::select(&p.line, &p.operator);
         let preferred = if shared.is_some() { 58.0 } else { 72.0 };
-        let left_size = fit_text(c, left, preferred, 674.0);
-        let right_size = fit_text(c, right, preferred, 674.0);
+        let origin_size = fit_text(c, origin, preferred, 674.0);
+        let destination_size = fit_text(c, destination, preferred, 674.0);
+        let origin_x = if origin_on_right {
+            716 - c.text_width(origin, origin_size).ceil() as i32
+        } else {
+            42
+        };
         c.bold(
-            left,
-            42,
+            origin,
+            origin_x,
             line_y - if shared.is_some() { 60 } else { 72 },
-            left_size,
+            origin_size,
             20,
         );
-        c.text_right(right_label, 716, line_y + 70, 27.0, 80);
+        if origin_on_right {
+            c.text(destination_label, 42, line_y + 70, 27.0, 80);
+        } else {
+            c.text_right(destination_label, 716, line_y + 70, 27.0, 80);
+        }
+        let destination_x = if origin_on_right {
+            42
+        } else {
+            716 - c.text_width(destination, destination_size).ceil() as i32
+        };
         c.bold(
-            right,
-            716 - c.text_width(right, right_size).ceil() as i32,
+            destination,
+            destination_x,
             line_y + 145,
-            right_size,
+            destination_size,
             20,
         );
         c.rect(66, line_y - 2, 628, 4, 60);
