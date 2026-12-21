@@ -139,6 +139,141 @@ fn travels_right(track_direction: Option<f64>, local_bearing: Option<f64>) -> Op
     }
 }
 
+// A shared countdown is only accurate when both passages have the same
+// displayed minute and are both upcoming or both in the grace period.
+fn shared_pair<'a>(upcoming: &[&'a Passage], now: DateTime<Utc>) -> Option<[&'a Passage; 2]> {
+    let [first, second, ..] = upcoming else {
+        return None;
+    };
+    let countdown = |at: DateTime<Utc>| (at - now).num_seconds().max(0).saturating_add(59) / 60;
+    if (second.at - first.at).num_seconds().abs() <= 60
+        && (first.at <= now) == (second.at <= now)
+        && countdown(first.at) == countdown(second.at)
+    {
+        Some([first, second])
+    } else {
+        None
+    }
+}
+
+fn draw_shared(
+    c: &mut canvas::Canvas,
+    cfg: &Config,
+    pair: [&Passage; 2],
+    now: DateTime<Utc>,
+    landscape: bool,
+) {
+    let (right_edge, baseline, row1, row2, line1, line2, top_label, bottom_label) = if landscape {
+        (500, 275, 355, 435, 536, 578, 507, 627)
+    } else {
+        (716, 245, 310, 390, 470, 515, 446, 560)
+    };
+    if pair[0].at <= now {
+        let label = "Vorbeifahrt erwartet";
+        let size = fit_text(c, label, 52.0, (right_edge - 42) as f32);
+        c.bold(label, 42, baseline, size, 10);
+    } else {
+        let minutes = ((pair[0].at - now).num_seconds() + 59) / 60;
+        c.text("In", 42, baseline, 40.0, 10);
+        let label = format!("{minutes} Min.");
+        let size = fit_text(c, &label, 86.0, (right_edge - 96) as f32);
+        c.bold(&label, 96, baseline, size, 10);
+    }
+    for (p, y) in pair.iter().zip([row1, row2]) {
+        let (line, _) = line_and_number(p);
+        c.rect(42, y - 47, 105, 64, 28);
+        let size = fit_text(c, line, 34.0, 89.0);
+        let x = 94 - (c.text_width(line, size) / 2.0) as i32;
+        c.bold(line, x, y - 2, size, 245);
+        let (prefix, destination) = if p.destination.is_empty() {
+            ("Nächster Halt", &p.to)
+        } else {
+            ("Richtung", &p.destination)
+        };
+        c.text(prefix, 165, y - 18, 25.0, 80);
+        let destination = short(destination, 30);
+        let size = fit_text(c, &destination, 33.0, (right_edge - 165) as f32);
+        c.text(&destination, 165, y + 12, size, 20);
+    }
+    let left = 64;
+    let right = right_edge - 28;
+    let middle = (left + right) / 2;
+    for y in [line1, line2] {
+        c.rect(left, y - 1, right - left, 3, 90);
+        c.circle(left, y, 7, 45);
+        c.circle(right, y, 7, 45);
+    }
+    for y in ((line1 - 20)..(line2 + 20)).step_by(8) {
+        c.rect(middle, y, 3, 4, 110);
+    }
+    let mut endpoints: [Option<(&str, &str)>; 2] = [None, None];
+    for (i, p) in pair.iter().enumerate() {
+        let direction = travels_right(cfg.track_direction, p.local_bearing);
+        let origin = if p.origin.is_empty() {
+            &p.from
+        } else {
+            &p.origin
+        };
+        let destination = if p.destination.is_empty() {
+            &p.to
+        } else {
+            &p.destination
+        };
+        if let Some(rightward) = direction {
+            endpoints[i] = Some(if rightward {
+                (origin, destination)
+            } else {
+                (destination, origin)
+            });
+        }
+        if let Some(progress) = marker_progress(now, p.segment_departure, p.at) {
+            let x = match direction {
+                Some(true) => left + ((middle - left) as f64 * progress) as i32,
+                Some(false) => right - ((right - middle) as f64 * progress) as i32,
+                None => middle,
+            }
+            .clamp(left + 45, right - 45);
+            let y = if i == 0 { line1 } else { line2 };
+            let (line, _) = line_and_number(p);
+            let marker = match direction {
+                Some(true) => format!("{line} →"),
+                Some(false) => format!("← {line}"),
+                None => line.to_string(),
+            };
+            c.rect(x - 43, y - 20, 86, 40, 28);
+            let size = fit_text(c, &marker, 20.0, 76.0);
+            c.bold(
+                &marker,
+                x - (c.text_width(&marker, size) / 2.0) as i32,
+                y + 7,
+                size,
+                250,
+            );
+        }
+    }
+    let width = ((right_edge - 42) / 2 - 12) as f32;
+    for (i, labels) in endpoints.iter().enumerate() {
+        if let Some((l, r)) = labels {
+            let y = if i == 0 { top_label } else { bottom_label };
+            for (value, other, is_left) in [
+                (*l, endpoints[1].map(|x| x.0), true),
+                (*r, endpoints[1].map(|x| x.1), false),
+            ] {
+                if i == 0 && other == Some(value) {
+                    continue;
+                }
+                let text = short(value, 22);
+                let size = fit_text(c, &text, 21.0, width);
+                if is_left {
+                    c.text(&text, 42, y, size, 55);
+                } else {
+                    c.text_right(&text, right_edge, y, size, 55);
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn render(
     cfg: &Config,
     tz: Tz,
@@ -161,7 +296,6 @@ pub(crate) fn render(
     };
     c.text(&short(&subtitle, 35), 42, 104, 27.0, 80);
     c.rect(42, 130, 674, 2, 60);
-    c.text("NÄCHSTE VORBEIFAHRT", 42, 178, 27.0, 35);
     let display_now = Utc::now();
     let upcoming: Vec<_> = passages
         .iter()
@@ -169,6 +303,22 @@ pub(crate) fn render(
         .collect();
     let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
     let stale = offline || unconfirmed || Utc::now() - fetched >= Duration::minutes(stale_after);
+    let shared = if stale {
+        None
+    } else {
+        shared_pair(&upcoming, display_now)
+    };
+    c.text(
+        if shared.is_some() {
+            "NÄCHSTE VORBEIFAHRTEN"
+        } else {
+            "NÄCHSTE VORBEIFAHRT"
+        },
+        42,
+        178,
+        27.0,
+        35,
+    );
     let mut displayed_brand = None;
     if stale {
         c.bold(
@@ -195,6 +345,8 @@ pub(crate) fn render(
             27.0,
             80,
         );
+    } else if let Some(pair) = shared {
+        draw_shared(&mut c, cfg, pair, display_now, false);
     } else if let Some(next) = upcoming.first() {
         let right = travels_right(cfg.track_direction, next.local_bearing).unwrap_or(true);
         if let Some(brand) = branding::select(&next.line, &next.operator) {
@@ -312,7 +464,12 @@ pub(crate) fn render(
         27.0,
         35,
     );
-    for (i, p) in upcoming.iter().skip(1).take(3).enumerate() {
+    for (i, p) in upcoming
+        .iter()
+        .skip(if shared.is_some() { 2 } else { 1 })
+        .take(3)
+        .enumerate()
+    {
         let local = p.at.with_timezone(&tz);
         let y = 692 + i as i32 * 88;
         let destination = if p.destination.is_empty() {
@@ -430,7 +587,6 @@ pub(crate) fn render_landscape(
     };
     c.text(&short(subtitle, 35), 42, 98, 25.0, 80);
     c.rect(42, 122, 940, 2, 60);
-    c.text("NÄCHSTE VORBEIFAHRT", 42, 173, 25.0, 35);
     c.rect(540, 153, 2, 489, 170);
     let now = Utc::now();
     let upcoming: Vec<_> = passages
@@ -439,6 +595,22 @@ pub(crate) fn render_landscape(
         .collect();
     let stale_after = if cfg.automatic_refresh { 20 } else { 10 };
     let stale = offline || unconfirmed || now - fetched >= Duration::minutes(stale_after);
+    let shared = if stale {
+        None
+    } else {
+        shared_pair(&upcoming, now)
+    };
+    c.text(
+        if shared.is_some() {
+            "NÄCHSTE VORBEIFAHRTEN"
+        } else {
+            "NÄCHSTE VORBEIFAHRT"
+        },
+        42,
+        173,
+        25.0,
+        35,
+    );
     let mut displayed_brand = None;
     if stale {
         let label = if offline {
@@ -457,6 +629,8 @@ pub(crate) fn render_landscape(
         };
         let size = fit_text(&c, detail, 24.0, 458.0);
         c.text(detail, 42, 350, size, 80);
+    } else if let Some(pair) = shared {
+        draw_shared(&mut c, cfg, pair, now, true);
     } else if let Some(next) = upcoming.first() {
         let right = travels_right(cfg.track_direction, next.local_bearing).unwrap_or(true);
         if let Some(brand) = branding::select(&next.line, &next.operator) {
@@ -563,8 +737,9 @@ pub(crate) fn render_landscape(
         "WEITERE VORBEIFAHRTEN"
     };
     c.text(heading, 575, 173, 24.0, 35);
-    let count = upcoming.len().saturating_sub(1).min(6);
-    for (i, p) in upcoming.iter().skip(1).take(6).enumerate() {
+    let skip = if shared.is_some() { 2 } else { 1 };
+    let count = upcoming.len().saturating_sub(skip).min(6);
+    for (i, p) in upcoming.iter().skip(skip).take(6).enumerate() {
         let y = 230 + i as i32 * 78;
         let (line, _) = line_and_number(p);
         let delay = delay_label(p.delay_seconds)
@@ -697,6 +872,52 @@ pub(crate) fn draw(
 mod tests {
     use super::*;
     use crate::test_support::example_passage;
+
+    #[test]
+    fn shared_view_requires_matching_countdowns_and_passage_state() {
+        let now = Utc::now();
+        let mut a = example_passage("RS3", "1");
+        let mut b = example_passage("RS3", "2");
+        a.at = now + Duration::seconds(130);
+        b.at = now + Duration::seconds(150);
+        assert!(shared_pair(&[&a, &b], now).is_some());
+        b.at = now + Duration::seconds(185);
+        assert!(shared_pair(&[&a, &b], now).is_none());
+        a.at = now - Duration::seconds(10);
+        b.at = now + Duration::seconds(10);
+        assert!(shared_pair(&[&a, &b], now).is_none());
+        assert!(shared_pair(&[&a], now).is_none());
+    }
+
+    #[test]
+    fn shared_views_render_in_both_orientations() {
+        let mut cfg = crate::test_support::config(53.0, 8.0);
+        cfg.track_direction = Some(90.0);
+        let now = Utc::now();
+        let mut a = example_passage("RS3", "1");
+        let mut b = example_passage("RS3", "2");
+        a.at = now + Duration::seconds(150);
+        b.at = a.at;
+        a.local_bearing = Some(90.0);
+        b.local_bearing = Some(270.0);
+        let passages = [a, b];
+        let path =
+            std::env::temp_dir().join(format!("railwatch-shared-{}.png", std::process::id()));
+        for orientation in [Orientation::Portrait, Orientation::Landscape] {
+            cfg.orientation = orientation;
+            render(
+                &cfg,
+                chrono_tz::Europe::Berlin,
+                &passages,
+                now,
+                false,
+                false,
+                path.to_str().unwrap(),
+            )
+            .unwrap();
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn cached_quality_labels_use_current_wording() {

@@ -4,6 +4,7 @@ use crate::dashboard::{render, render_landscape};
 use crate::model::{Config, Passage};
 
 pub(crate) fn render_preview(args: &[String]) {
+    let shared = args.iter().any(|arg| arg == "--shared");
     let mut cfg: Config =
         serde_json::from_str(include_str!("../config.example.json")).expect("example config");
     let westbound = args.iter().any(|arg| arg == "--westbound");
@@ -21,7 +22,7 @@ pub(crate) fn render_preview(args: &[String]) {
         ("Bremen-Vegesack", "Verden (Aller)", "Bremen Hbf", "RS 1"),
         ("Hannover Hbf", "Bremerhaven-Lehe", "Bremen Hbf", "RE 8"),
     ];
-    let passages: Vec<Passage> = sample
+    let mut passages: Vec<Passage> = sample
         .iter()
         .enumerate()
         .map(|(i, &(to, origin, from, line))| Passage {
@@ -80,6 +81,37 @@ pub(crate) fn render_preview(args: &[String]) {
             distance: 173.0,
         })
         .collect();
+    if shared {
+        cfg.track_direction = Some(90.0);
+        cfg.label = "Beispielstandort".into();
+        let p = &mut passages[0];
+        p.at = now + Duration::seconds(150);
+        p.line = "RS3".into();
+        p.origin = "Oldenburg".into();
+        p.destination = "Hannover".into();
+        p.local_bearing = Some(90.0);
+        let p = &mut passages[1];
+        p.at = now + Duration::seconds(150);
+        p.line = "RS3".into();
+        p.origin = "Bremen".into();
+        p.destination = "Oldenburg".into();
+        p.local_bearing = Some(270.0);
+    }
+    if shared && !args.iter().any(|arg| arg == "--portrait") {
+        render_landscape(
+            &cfg,
+            chrono_tz::Europe::Berlin,
+            &passages,
+            now,
+            false,
+            false,
+            "shared-preview.png",
+            false,
+        )
+        .expect("shared preview");
+        println!("Wrote shared-preview.png (synthetic sample data)");
+        return;
+    }
     if args.iter().any(|arg| arg == "--landscape") {
         let path = if args.iter().any(|arg| arg == "--nwb") {
             "landscape-preview-wide-logo.png"

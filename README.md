@@ -12,6 +12,10 @@ Landscape layout:
 
 ![Landscape dashboard preview with synthetic train data](docs/landscape-preview.png)
 
+When two trains have the same displayed countdown, the shared view shows both:
+
+![Shared next passages preview with synthetic train data](docs/shared-preview.png)
+
 The previews use synthetic data and a public example location.
 
 ## Prerequisites and risks
