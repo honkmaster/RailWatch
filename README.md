@@ -150,7 +150,7 @@ The experimental framebuffer dashboard redraws at most every five minutes for
 ten minutes, without making additional network requests. The data timestamp
 indicates when the data was fetched; it is not the time the screen was last
 redrawn. After ten minutes it displays a stale-data warning and stops
-redrawing, while keeping the screen awake until Railwatch is exited.
+updating the dashboard, while keeping the screen awake until Railwatch is exited.
 If the next manual refresh fails, the last successful snapshot for the same
 coordinates is displayed as stale, without a countdown or position. The
 snapshot is stored locally in `/extensions/Railwatch/cache.json`.
@@ -172,6 +172,11 @@ An expected passage remains visible for two minutes after its estimate,
 labelled "Vorbeifahrt erwartet" with its estimated time, not as an observed passage. This experimental
 background mode and touchscreen exit still need verification on the PW2; the
 Kindle home screen can still redraw over this framebuffer-based dashboard.
+
+In either mode, Railwatch requests a flashing full-screen refresh about once an
+hour to reduce e-ink ghosting, even when showing stale or offline data. This
+does not fetch new data. The flash and its effectiveness depend on the Kindle
+and FBInk version and should be checked on the device.
 
 ## Data and limitations
 

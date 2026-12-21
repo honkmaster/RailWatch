@@ -9,6 +9,18 @@ use crate::power;
 use crate::schedule::still_visible;
 
 const FBINK: &str = "/mnt/us/libkh/bin/fbink";
+const SCREEN_PATH: &str = "/tmp/railwatch-screen.png";
+
+pub(crate) fn flash_screen() {
+    match Command::new(FBINK)
+        .args(["-q", "-f", "-c", "-i", SCREEN_PATH])
+        .status()
+    {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("Vollständige Bildschirmaktualisierung fehlgeschlagen: {status}"),
+        Err(error) => eprintln!("Vollständige Bildschirmaktualisierung fehlgeschlagen: {error}"),
+    }
+}
 
 pub(crate) fn draw_message(title: &str, detail: &str) {
     draw_message_oriented(title, detail, Orientation::Portrait);
@@ -22,7 +34,7 @@ pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: Orie
         c.rect(42, 130, 940, 2, 60);
         c.bold(title, 42, 245, 42.0, 20);
         c.text(detail, 42, 305, 24.0, 75);
-        let path = "/tmp/railwatch-screen.png";
+        let path = SCREEN_PATH;
         if c.save_rotated(path).is_ok() {
             let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
         }
@@ -34,7 +46,7 @@ pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: Orie
     c.rect(42, 130, 674, 2, 60);
     c.bold(title, 42, 245, 42.0, 20);
     c.text(detail, 42, 305, 24.0, 75);
-    let path = "/tmp/railwatch-screen.png";
+    let path = SCREEN_PATH;
     if c.save(path).is_ok() {
         let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
     }
@@ -665,7 +677,7 @@ pub(crate) fn draw(
     fetched: DateTime<Utc>,
     offline: bool,
 ) {
-    let path = "/tmp/railwatch-screen.png";
+    let path = SCREEN_PATH;
     if let Err(e) = render(cfg, tz, passages, fetched, offline, path) {
         eprintln!("Bildfehler: {e}");
         draw_message_oriented("Bildfehler", "Bitte in KUAL neu starten.", cfg.orientation);

@@ -3,12 +3,21 @@ use chrono_tz::Tz;
 use std::{env, thread, time};
 
 use crate::cache::{load_snapshot, save_snapshot};
-use crate::dashboard::{draw, draw_error, draw_message, draw_message_oriented};
+use crate::dashboard::{draw, draw_error, draw_message, draw_message_oriented, flash_screen};
 use crate::model::Config;
 use crate::preview::render_preview;
 use crate::schedule::{poll_interval, still_visible};
 use crate::touch;
 use crate::transitous::Transitous;
+
+const FULL_REFRESH_INTERVAL: time::Duration = time::Duration::from_secs(3600);
+
+fn refresh_if_due(last: &mut time::Instant) {
+    if last.elapsed() >= FULL_REFRESH_INTERVAL {
+        flash_screen();
+        *last = time::Instant::now();
+    }
+}
 
 pub(crate) fn run() {
     let args: Vec<String> = env::args().collect();
@@ -129,7 +138,9 @@ pub(crate) fn run() {
             (load_snapshot(&config), true, 1, error.retry_after)
         }
     };
+    let mut last_full_refresh = time::Instant::now();
     loop {
+        refresh_if_due(&mut last_full_refresh);
         if let Some(ref current) = snapshot {
             draw(&config, tz, &current.passages, current.fetched_at, offline);
         } else {
@@ -146,10 +157,12 @@ pub(crate) fn run() {
                     .map(|s| Utc::now() - s.fetched_at >= Duration::minutes(10))
                     .unwrap_or(true)
             {
-                // Keep the stale/error screen visible without further network or redraws.
-                // The touch listener or KUAL stop action can still terminate the process.
+                // Keep the stale/error screen visible without further network requests.
                 loop {
-                    thread::sleep(time::Duration::from_secs(3600));
+                    thread::sleep(
+                        FULL_REFRESH_INTERVAL.saturating_sub(last_full_refresh.elapsed()),
+                    );
+                    refresh_if_due(&mut last_full_refresh);
                 }
             }
             thread::sleep(time::Duration::from_secs(300));
@@ -190,7 +203,10 @@ pub(crate) fn run() {
                     _ => time::Duration::from_secs(300),
                 }
             };
-            thread::sleep(remaining.min(display_interval));
+            let until_full_refresh =
+                FULL_REFRESH_INTERVAL.saturating_sub(last_full_refresh.elapsed());
+            thread::sleep(remaining.min(display_interval).min(until_full_refresh));
+            refresh_if_due(&mut last_full_refresh);
             if started.elapsed() < delay {
                 if let Some(ref current) = snapshot {
                     draw(&config, tz, &current.passages, current.fetched_at, offline);
