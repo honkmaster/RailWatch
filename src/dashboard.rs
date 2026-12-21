@@ -67,12 +67,49 @@ pub(crate) fn draw_error(message: &str, retrying: bool, orientation: DisplayMode
 }
 
 fn short(text: &str, max: usize) -> String {
-    let text = text.replace("(Oldb)", "").replace(" Hauptbahnhof", " Hbf");
     if text.chars().count() > max {
         format!("{}…", text.chars().take(max - 1).collect::<String>())
     } else {
-        text
+        text.to_string()
     }
+}
+
+fn readable_station(text: &str) -> String {
+    let mut result = String::new();
+    let mut chars = text.char_indices();
+    while let Some((start, ch)) = chars.next() {
+        if ch != '(' {
+            result.push(ch);
+            continue;
+        }
+        let mut depth = 1;
+        for (_, inner) in chars.by_ref() {
+            match inner {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if depth != 0 {
+            // Preserve malformed or unfinished names rather than removing data.
+            result.push_str(&text[start..]);
+            break;
+        }
+    }
+    result
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(" Hauptbahnhof", " Hbf")
+}
+
+fn short_station(text: &str, max: usize) -> String {
+    short(&readable_station(text), max)
 }
 
 fn line_and_number(p: &Passage) -> (&str, Option<&str>) {
@@ -228,16 +265,16 @@ fn draw_large(
         } else {
             570
         };
-        let origin = if p.origin.is_empty() {
+        let origin = readable_station(if p.origin.is_empty() {
             &p.from
         } else {
             &p.origin
-        };
-        let destination = if p.destination.is_empty() {
+        });
+        let destination = readable_station(if p.destination.is_empty() {
             &p.to
         } else {
             &p.destination
-        };
+        });
         let direction = travels_right(cfg.track_direction, p.local_bearing);
         let origin_on_right = direction == Some(false);
         let origin_label = if p.origin.is_empty() { "AB" } else { "VON" };
@@ -254,15 +291,15 @@ fn draw_large(
         }
         let brand = branding::select(&p.line, &p.operator);
         let preferred = if shared.is_some() { 58.0 } else { 72.0 };
-        let origin_size = fit_text(c, origin, preferred, 674.0);
-        let destination_size = fit_text(c, destination, preferred, 674.0);
+        let origin_size = fit_text(c, &origin, preferred, 674.0);
+        let destination_size = fit_text(c, &destination, preferred, 674.0);
         let origin_x = if origin_on_right {
-            716 - c.text_width(origin, origin_size).ceil() as i32
+            716 - c.text_width(&origin, origin_size).ceil() as i32
         } else {
             42
         };
         c.bold(
-            origin,
+            &origin,
             origin_x,
             line_y - if shared.is_some() { 60 } else { 72 },
             origin_size,
@@ -276,10 +313,10 @@ fn draw_large(
         let destination_x = if origin_on_right {
             42
         } else {
-            716 - c.text_width(destination, destination_size).ceil() as i32
+            716 - c.text_width(&destination, destination_size).ceil() as i32
         };
         c.bold(
-            destination,
+            &destination,
             destination_x,
             line_y + 145,
             destination_size,
@@ -387,7 +424,7 @@ fn draw_large(
             } else {
                 next.destination.clone()
             };
-            let destination = format!("→ {}", short(&destination, 25));
+            let destination = format!("→ {}", short_station(&destination, 25));
             let destination_size = fit_text(c, &destination, 35.0, 330.0);
             let destination_width = c.text_width(&destination, destination_size);
             let delay = delay_label(next.delay_seconds)
@@ -450,7 +487,7 @@ fn draw_shared(
             ("Richtung", &p.destination)
         };
         c.text(prefix, 165, y - 18, 25.0, 80);
-        let destination = short(destination, 30);
+        let destination = short_station(destination, 30);
         let size = fit_text(c, &destination, 33.0, (right_edge - 165) as f32);
         c.text(&destination, 165, y + 12, size, 20);
     }
@@ -521,7 +558,7 @@ fn draw_shared(
                 if i == 0 && other == Some(value) {
                     continue;
                 }
-                let text = short(value, 22);
+                let text = short_station(value, 22);
                 let size = fit_text(c, &text, 21.0, width);
                 if is_left {
                     c.text(&text, 42, y, size, 55);
@@ -659,7 +696,7 @@ pub(crate) fn render(
             } else {
                 "Richtung "
             };
-            let direction = format!("{}{}", prefix, short(direction, 22));
+            let direction = format!("{}{}", prefix, short_station(direction, 22));
             let direction_size = fit_text(&c, &direction, 42.0, 505.0);
             c.text(&direction, 211, 332, direction_size, 20);
             let quality = if next.at <= display_now {
@@ -718,8 +755,8 @@ pub(crate) fn render(
             } else {
                 (destination, origin)
             };
-            c.text(&short(left, 22), 66, 518, 23.0, 50);
-            c.text_right(&short(right_label, 22), 694, 518, 23.0, 50);
+            c.text(&short_station(left, 22), 66, 518, 23.0, 50);
+            c.text_right(&short_station(right_label, 22), 694, 518, 23.0, 50);
         } else {
             c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
             c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
@@ -749,7 +786,7 @@ pub(crate) fn render(
             } else {
                 p.destination.clone()
             };
-            let destination = format!("→ {}", short(&destination, 20));
+            let destination = format!("→ {}", short_station(&destination, 20));
             let (train, _) = line_and_number(p);
             let delay = delay_label(p.delay_seconds)
                 .map(|value| format!("  {value}"))
@@ -938,7 +975,7 @@ pub(crate) fn render_landscape(
             ("Richtung", &next.destination)
         };
         c.text(prefix, 190, 360, 25.0, 80);
-        let destination = short(destination, 30);
+        let destination = short_station(destination, 30);
         let size = fit_text(&c, &destination, 33.0, 310.0);
         c.text(&destination, 190, 399, size, 20);
         let quality = if next.at <= now {
@@ -993,8 +1030,8 @@ pub(crate) fn render_landscape(
         } else {
             (destination, origin)
         };
-        let left = short(left, 22);
-        let right_label = short(right_label, 22);
+        let left = short_station(left, 22);
+        let right_label = short_station(right_label, 22);
         let left_size = fit_text(&c, &left, 21.0, 210.0);
         let right_size = fit_text(&c, &right_label, 21.0, 210.0);
         c.text(&left, 42, 559, left_size, 55);
@@ -1024,7 +1061,7 @@ pub(crate) fn render_landscape(
         } else {
             p.destination.clone()
         };
-        let destination = short(&destination, 22);
+        let destination = short_station(&destination, 22);
         let dest_size = fit_text(&c, &destination, 25.0, 225.0);
         let dest_width = c.text_width(&destination, dest_size);
         let available = (982.0 - dest_width - 12.0 - 677.0).max(25.0);
@@ -1145,6 +1182,34 @@ pub(crate) fn draw(
 mod tests {
     use super::*;
     use crate::test_support::example_passage;
+
+    #[test]
+    fn abbreviates_city_qualified_hauptbahnhof() {
+        assert_eq!(readable_station("Hannover Hauptbahnhof"), "Hannover Hbf");
+        assert_eq!(readable_station("Hauptbahnhof"), "Hauptbahnhof");
+        assert_eq!(readable_station("Bremen Hbf"), "Bremen Hbf");
+        for limit in [20, 22, 30] {
+            assert_eq!(
+                short_station("Hannover Hauptbahnhof", limit),
+                "Hannover Hbf"
+            );
+        }
+        assert_eq!(
+            short_station("via Hannover Hauptbahnhof", 25),
+            "via Hannover Hbf"
+        );
+    }
+
+    #[test]
+    fn removes_parenthesized_station_qualifiers_without_touching_unfinished_names() {
+        assert_eq!(readable_station("Nienburg(Weser)"), "Nienburg");
+        assert_eq!(readable_station("Leer (Ostfriesl)"), "Leer");
+        assert_eq!(readable_station("Norddeich(Norden) Mole"), "Norddeich Mole");
+        assert_eq!(readable_station("Oldenburg(Oldb) Hbf"), "Oldenburg Hbf");
+        assert_eq!(readable_station("Ort (Alt (Nord)) Hbf"), "Ort Hbf");
+        assert_eq!(readable_station("Ort (Nord"), "Ort (Nord");
+        assert_eq!(short("A (private label)", 30), "A (private label)");
+    }
 
     #[test]
     fn shared_view_requires_matching_countdowns_and_passage_state() {
