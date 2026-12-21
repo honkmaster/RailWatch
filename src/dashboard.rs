@@ -4,7 +4,7 @@ use std::process::Command;
 
 use crate::branding::{self, Brand};
 use crate::canvas;
-use crate::model::{Config, Orientation, Passage};
+use crate::model::{Config, DisplayMode, Passage};
 use crate::power;
 use crate::schedule::still_visible;
 
@@ -23,11 +23,11 @@ pub(crate) fn flash_screen() {
 }
 
 pub(crate) fn draw_message(title: &str, detail: &str) {
-    draw_message_oriented(title, detail, Orientation::Portrait);
+    draw_message_oriented(title, detail, DisplayMode::Portrait);
 }
 
-pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: Orientation) {
-    if orientation == Orientation::Landscape {
+pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: DisplayMode) {
+    if orientation == DisplayMode::Landscape {
         let mut c = canvas::Canvas::new(1024, 758);
         c.bold("Zugradar", 42, 60, 42.0, 15);
         c.train_icon(932, 56);
@@ -52,7 +52,7 @@ pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: Orie
     }
 }
 
-pub(crate) fn draw_error(message: &str, retrying: bool, orientation: Orientation) {
+pub(crate) fn draw_error(message: &str, retrying: bool, orientation: DisplayMode) {
     eprintln!("{message}");
     draw_message_oriented(
         "Daten nicht verfügbar",
@@ -154,6 +154,267 @@ fn shared_pair<'a>(upcoming: &[&'a Passage], now: DateTime<Utc>) -> Option<[&'a 
     } else {
         None
     }
+}
+
+fn draw_large_empty(
+    c: &mut canvas::Canvas,
+    offline: bool,
+    unconfirmed: bool,
+    stale: bool,
+    automatic: bool,
+) {
+    if stale {
+        let label = if offline {
+            "Keine Verbindung"
+        } else if unconfirmed {
+            "Daten unbestätigt"
+        } else {
+            "Daten veraltet"
+        };
+        let size = fit_text(c, label, 76.0, 674.0);
+        c.bold(label, 42, 390, size, 20);
+        let detail = if automatic {
+            "Erneuter Versuch folgt."
+        } else {
+            "Bitte in KUAL neu laden."
+        };
+        let size = fit_text(c, detail, 42.0, 674.0);
+        c.text(detail, 42, 470, size, 65);
+        return;
+    }
+    let label = "Keine Vorbeifahrt";
+    let size = fit_text(c, label, 72.0, 674.0);
+    c.bold(label, 42, 390, size, 20);
+    c.text("im Abfragezeitraum", 42, 465, 42.0, 65);
+}
+
+// The diagram follows the configured left/right track bearing where known.
+fn draw_large(
+    c: &mut canvas::Canvas,
+    cfg: &Config,
+    tz: Tz,
+    upcoming: &[&Passage],
+    now: DateTime<Utc>,
+    offline: bool,
+    unconfirmed: bool,
+    stale: bool,
+    automatic: bool,
+) -> Option<Brand> {
+    if stale || upcoming.is_empty() {
+        draw_large_empty(c, offline, unconfirmed, stale, automatic);
+        return None;
+    }
+    let first = upcoming[0];
+    let shared = shared_pair(upcoming, now);
+    let countdown_baseline = 280;
+    if first.at <= now {
+        c.bold("Erwartet", 42, countdown_baseline, 112.0, 10);
+    } else {
+        let minutes = ((first.at - now).num_seconds() + 59) / 60;
+        c.text("In", 42, countdown_baseline, 55.0, 10);
+        let label = format!("{minutes} Min.");
+        let size = fit_text(c, &label, 150.0, 580.0);
+        c.bold(&label, 136, countdown_baseline, size, 10);
+    }
+    let trains = match shared {
+        Some(pair) => pair.into_iter().collect::<Vec<_>>(),
+        None => vec![first],
+    };
+    let mut displayed_ice = None;
+    for (i, p) in trains.iter().enumerate() {
+        let line_y = if shared.is_some() {
+            455 + i as i32 * 285
+        } else {
+            570
+        };
+        let origin = if p.origin.is_empty() {
+            &p.from
+        } else {
+            &p.origin
+        };
+        let destination = if p.destination.is_empty() {
+            &p.to
+        } else {
+            &p.destination
+        };
+        let direction = travels_right(cfg.track_direction, p.local_bearing);
+        let (left, right, left_label, right_label) = if direction == Some(false) {
+            (
+                destination,
+                origin,
+                if p.destination.is_empty() {
+                    "NÄCHSTER HALT"
+                } else {
+                    "NACH"
+                },
+                if p.origin.is_empty() { "AB" } else { "VON" },
+            )
+        } else {
+            (
+                origin,
+                destination,
+                if p.origin.is_empty() { "AB" } else { "VON" },
+                if p.destination.is_empty() {
+                    "NÄCHSTER HALT"
+                } else {
+                    "NACH"
+                },
+            )
+        };
+        c.text(
+            left_label,
+            42,
+            line_y - if shared.is_some() { 120 } else { 150 },
+            27.0,
+            80,
+        );
+        let brand = branding::select(&p.line, &p.operator);
+        let preferred = if shared.is_some() { 58.0 } else { 72.0 };
+        let left_size = fit_text(c, left, preferred, 674.0);
+        let right_size = fit_text(c, right, preferred, 674.0);
+        c.bold(
+            left,
+            42,
+            line_y - if shared.is_some() { 60 } else { 72 },
+            left_size,
+            20,
+        );
+        c.text_right(right_label, 716, line_y + 70, 27.0, 80);
+        c.bold(
+            right,
+            716 - c.text_width(right, right_size).ceil() as i32,
+            line_y + 145,
+            right_size,
+            20,
+        );
+        c.rect(66, line_y - 2, 628, 4, 60);
+        c.circle(66, line_y, 8, 40);
+        c.circle(694, line_y, 8, 40);
+        for y in ((line_y - 32)..(line_y + 33)).step_by(9) {
+            c.rect(377, y, 3, 5, 95);
+        }
+        let (line, _) = line_and_number(p);
+        let label = match direction {
+            Some(true) => format!("{line} →"),
+            Some(false) => format!("← {line}"),
+            None => line.to_string(),
+        };
+        let progress = marker_progress(now, p.segment_departure, p.at);
+        let logo_size = brand.map(|brand| {
+            let logo = brand.logo();
+            let height = 42usize.min(110 * logo.height / logo.width).max(1);
+            let width = (logo.width * height / logo.height).max(1);
+            (width, height)
+        });
+        let size = fit_text(c, &label, 36.0, 150.0);
+        let text_width =
+            (c.text_width(&label, size).ceil() as i32 + 3).max(if direction.is_none() {
+                c.text_width("Richtung unbekannt", 17.0).ceil() as i32
+            } else {
+                0
+            });
+        let badge_width = match logo_size {
+            Some((width, _)) => 24 + text_width + 12 + width as i32,
+            None => 24 + text_width,
+        };
+        let half = badge_width / 2;
+        let x = match direction {
+            Some(true) => 66 + (312.0 * progress.unwrap_or(0.0)) as i32,
+            Some(false) => 694 - (316.0 * progress.unwrap_or(0.0)) as i32,
+            None => 378,
+        }
+        .clamp(76 + half, 684 - half);
+        c.rect(x - half, line_y - 36, badge_width, 72, 28);
+        let baseline = if direction.is_none() {
+            line_y + 3
+        } else {
+            line_y + 13
+        };
+        let badge_left = x - half;
+        let logo_on_right = direction == Some(false);
+        let text_left = if logo_size.is_some() && !logo_on_right {
+            badge_left + 12 + logo_size.unwrap().0 as i32 + 12
+        } else {
+            badge_left + 12
+        };
+        let text_center = text_left + text_width / 2;
+        c.bold(
+            &label,
+            text_center - (c.text_width(&label, size) / 2.0) as i32,
+            baseline,
+            size,
+            245,
+        );
+        if direction.is_none() {
+            let detail = "Richtung unbekannt";
+            let size = fit_text(c, detail, 17.0, 150.0);
+            c.text(
+                detail,
+                text_center - (c.text_width(detail, size) / 2.0) as i32,
+                line_y + 25,
+                size,
+                245,
+            );
+        }
+        if let Some(brand) = brand {
+            let logo = brand.logo();
+            let (width, height) = logo_size.unwrap();
+            let logo_x = if logo_on_right {
+                text_left + text_width + 12
+            } else {
+                badge_left + 12
+            };
+            if c.logo_with_ink(
+                logo.bytes,
+                logo_x,
+                line_y - height as i32 / 2,
+                width,
+                height,
+                245,
+            )
+            .is_ok()
+                && brand == Brand::Ice
+            {
+                displayed_ice = Some(brand);
+            }
+        }
+    }
+    if shared.is_none() {
+        if let Some(next) = upcoming.get(1) {
+            c.rect(42, 778, 674, 2, 60);
+            c.text("WEITERE VORBEIFAHRT", 42, 817, 27.0, 35);
+            let (line, _) = line_and_number(next);
+            let destination = if next.destination.is_empty() {
+                format!("via {}", next.to)
+            } else {
+                next.destination.clone()
+            };
+            let destination = format!("→ {}", short(&destination, 25));
+            let destination_size = fit_text(c, &destination, 35.0, 330.0);
+            let destination_width = c.text_width(&destination, destination_size);
+            let delay = delay_label(next.delay_seconds)
+                .map(|value| format!("  {value}"))
+                .unwrap_or_default();
+            let line_size = fit_text(
+                c,
+                &format!("{line}{delay}"),
+                35.0,
+                (716.0 - destination_width - 24.0 - 154.0).max(40.0),
+            );
+            c.text(
+                &next.at.with_timezone(&tz).format("%H:%M").to_string(),
+                42,
+                878,
+                35.0,
+                20,
+            );
+            c.bold(line, 154, 878, line_size, 20);
+            let delay_x = 154 + c.text_width(line, line_size).ceil() as i32;
+            c.text(&delay, delay_x, 878, line_size, 55);
+            c.text_right(&destination, 716, 878, destination_size, 20);
+        }
+    }
+    displayed_ice
 }
 
 fn draw_shared(
@@ -283,7 +544,7 @@ pub(crate) fn render(
     unconfirmed: bool,
     path: &str,
 ) -> Result<(), String> {
-    if cfg.orientation == Orientation::Landscape {
+    if cfg.display_mode == DisplayMode::Landscape {
         return render_landscape(cfg, tz, passages, fetched, offline, unconfirmed, path, true);
     }
     let mut c = canvas::Canvas::new(758, 1024);
@@ -308,192 +569,206 @@ pub(crate) fn render(
     } else {
         shared_pair(&upcoming, display_now)
     };
-    c.text(
-        if shared.is_some() {
-            "NÄCHSTE VORBEIFAHRTEN"
-        } else {
-            "NÄCHSTE VORBEIFAHRT"
-        },
-        42,
-        178,
-        27.0,
-        35,
-    );
     let mut displayed_brand = None;
-    if stale {
-        c.bold(
-            if offline {
-                "Keine Verbindung"
-            } else if unconfirmed {
-                "Daten unbestätigt"
-            } else {
-                "Daten veraltet"
-            },
-            42,
-            250,
-            48.0,
-            20,
+    if cfg.display_mode == DisplayMode::Large {
+        displayed_brand = draw_large(
+            &mut c,
+            cfg,
+            tz,
+            &upcoming,
+            display_now,
+            offline,
+            unconfirmed,
+            stale,
+            cfg.automatic_refresh,
         );
-        c.text(
-            if cfg.automatic_refresh {
-                "Erneuter Versuch folgt automatisch."
-            } else {
-                "Bitte in KUAL neu laden."
-            },
-            42,
-            300,
-            27.0,
-            80,
-        );
-    } else if let Some(pair) = shared {
-        draw_shared(&mut c, cfg, pair, display_now, false);
-    } else if let Some(next) = upcoming.first() {
-        let right = travels_right(cfg.track_direction, next.local_bearing).unwrap_or(true);
-        if let Some(brand) = branding::select(&next.line, &next.operator) {
-            let logo = brand.logo();
-            if let Err(error) = c.logo(
-                logo.bytes,
-                716 - logo.width as i32,
-                145,
-                logo.width,
-                logo.height,
-            ) {
-                eprintln!("Logo could not be rendered: {error}");
-            } else {
-                displayed_brand = Some(brand);
-            }
-        }
-        let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
-        if next.at <= display_now {
-            let label = "Vorbeifahrt erwartet";
-            let size = fit_text(&c, label, 66.0, 674.0);
-            c.bold(label, 42, 275, size, 10);
-        } else {
-            c.text("In", 42, 275, 40.0, 10);
-            c.bold(&format!("{mins} Min."), 96, 275, 86.0, 10);
-        }
-        c.rect(42, 298, 155, 80, 28);
-        let (line, _) = line_and_number(next);
-        let size = fit_text(&c, line, 44.0, 139.0);
-        let line_x = 119 - (c.text_width(line, size) / 2.0) as i32;
-        c.bold(line, line_x, 355, size, 250);
-        let direction = if next.destination.is_empty() {
-            &next.to
-        } else {
-            &next.destination
-        };
-        let prefix = if next.destination.is_empty() {
-            "Nächster Halt: "
-        } else {
-            "Richtung "
-        };
-        let direction = format!("{}{}", prefix, short(direction, 22));
-        let direction_size = fit_text(&c, &direction, 42.0, 505.0);
-        c.text(&direction, 211, 332, direction_size, 20);
-        let quality = if next.at <= display_now {
-            format!(
-                "Erwartet {} · {}",
-                next.at.with_timezone(&tz).format("%H:%M"),
-                quality_label(&next.quality)
-            )
-        } else {
-            quality_label(&next.quality).to_string()
-        };
-        let detail = match delay_label(next.delay_seconds) {
-            Some(delay) => format!("{quality} · {delay}"),
-            None => quality,
-        };
-        let detail_size = fit_text(&c, &detail, 24.0, 505.0);
-        c.text(&detail, 211, 367, detail_size, 85);
-        let location = short(&cfg.name, 18);
-        let location_x = 378 - (c.text_width(&location, 22.0) / 2.0) as i32;
-        c.text(&location, location_x, 438, 22.0, 35);
-        c.rect(66, 467, 628, 3, 35);
-        c.circle(66, 468, 7, 35);
-        c.circle(694, 468, 7, 35);
-        for i in 0..6 {
-            c.rect(377, 446 + i * 7, 3, 4, 35);
-        }
-        let now = Utc::now();
-        if let Some(progress) = marker_progress(now, next.segment_departure, next.at) {
-            let badge_x = if right {
-                (66.0 + progress * 312.0) as i32
-            } else {
-                (694.0 - progress * 316.0) as i32
-            };
-            c.rect(badge_x - 45, 446, 90, 44, 28);
-            let marker = if right {
-                format!("{line} →")
-            } else {
-                format!("← {line}")
-            };
-            let marker_size = fit_text(&c, &marker, 21.0, 78.0);
-            let label_x = badge_x - (c.text_width(&marker, marker_size) / 2.0) as i32;
-            c.bold(&marker, label_x, 475, marker_size, 250);
-        }
-        let origin = if next.origin.is_empty() {
-            &next.from
-        } else {
-            &next.origin
-        };
-        let destination = if next.destination.is_empty() {
-            &next.to
-        } else {
-            &next.destination
-        };
-        let (left, right_label) = if right {
-            (origin, destination)
-        } else {
-            (destination, origin)
-        };
-        c.text(&short(left, 22), 66, 518, 23.0, 50);
-        c.text_right(&short(right_label, 22), 694, 518, 23.0, 50);
     } else {
-        c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
-        c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
-    }
-    c.rect(42, 578, 674, 2, 60);
-    c.text(
+        c.text(
+            if shared.is_some() {
+                "NÄCHSTE VORBEIFAHRTEN"
+            } else {
+                "NÄCHSTE VORBEIFAHRT"
+            },
+            42,
+            178,
+            27.0,
+            35,
+        );
         if stale {
-            "LETZTE DATEN (VERALTET)"
+            c.bold(
+                if offline {
+                    "Keine Verbindung"
+                } else if unconfirmed {
+                    "Daten unbestätigt"
+                } else {
+                    "Daten veraltet"
+                },
+                42,
+                250,
+                48.0,
+                20,
+            );
+            c.text(
+                if cfg.automatic_refresh {
+                    "Erneuter Versuch folgt automatisch."
+                } else {
+                    "Bitte in KUAL neu laden."
+                },
+                42,
+                300,
+                27.0,
+                80,
+            );
+        } else if let Some(pair) = shared {
+            draw_shared(&mut c, cfg, pair, display_now, false);
+        } else if let Some(next) = upcoming.first() {
+            let right = travels_right(cfg.track_direction, next.local_bearing).unwrap_or(true);
+            if let Some(brand) = branding::select(&next.line, &next.operator) {
+                let logo = brand.logo();
+                if let Err(error) = c.logo(
+                    logo.bytes,
+                    716 - logo.width as i32,
+                    145,
+                    logo.width,
+                    logo.height,
+                ) {
+                    eprintln!("Logo could not be rendered: {error}");
+                } else {
+                    displayed_brand = Some(brand);
+                }
+            }
+            let mins = ((next.at - display_now).num_seconds().max(0) + 59) / 60;
+            if next.at <= display_now {
+                let label = "Vorbeifahrt erwartet";
+                let size = fit_text(&c, label, 66.0, 674.0);
+                c.bold(label, 42, 275, size, 10);
+            } else {
+                c.text("In", 42, 275, 40.0, 10);
+                c.bold(&format!("{mins} Min."), 96, 275, 86.0, 10);
+            }
+            c.rect(42, 298, 155, 80, 28);
+            let (line, _) = line_and_number(next);
+            let size = fit_text(&c, line, 44.0, 139.0);
+            let line_x = 119 - (c.text_width(line, size) / 2.0) as i32;
+            c.bold(line, line_x, 355, size, 250);
+            let direction = if next.destination.is_empty() {
+                &next.to
+            } else {
+                &next.destination
+            };
+            let prefix = if next.destination.is_empty() {
+                "Nächster Halt: "
+            } else {
+                "Richtung "
+            };
+            let direction = format!("{}{}", prefix, short(direction, 22));
+            let direction_size = fit_text(&c, &direction, 42.0, 505.0);
+            c.text(&direction, 211, 332, direction_size, 20);
+            let quality = if next.at <= display_now {
+                format!(
+                    "Erwartet {} · {}",
+                    next.at.with_timezone(&tz).format("%H:%M"),
+                    quality_label(&next.quality)
+                )
+            } else {
+                quality_label(&next.quality).to_string()
+            };
+            let detail = match delay_label(next.delay_seconds) {
+                Some(delay) => format!("{quality} · {delay}"),
+                None => quality,
+            };
+            let detail_size = fit_text(&c, &detail, 24.0, 505.0);
+            c.text(&detail, 211, 367, detail_size, 85);
+            let location = short(&cfg.name, 18);
+            let location_x = 378 - (c.text_width(&location, 22.0) / 2.0) as i32;
+            c.text(&location, location_x, 438, 22.0, 35);
+            c.rect(66, 467, 628, 3, 35);
+            c.circle(66, 468, 7, 35);
+            c.circle(694, 468, 7, 35);
+            for i in 0..6 {
+                c.rect(377, 446 + i * 7, 3, 4, 35);
+            }
+            let now = Utc::now();
+            if let Some(progress) = marker_progress(now, next.segment_departure, next.at) {
+                let badge_x = if right {
+                    (66.0 + progress * 312.0) as i32
+                } else {
+                    (694.0 - progress * 316.0) as i32
+                };
+                c.rect(badge_x - 45, 446, 90, 44, 28);
+                let marker = if right {
+                    format!("{line} →")
+                } else {
+                    format!("← {line}")
+                };
+                let marker_size = fit_text(&c, &marker, 21.0, 78.0);
+                let label_x = badge_x - (c.text_width(&marker, marker_size) / 2.0) as i32;
+                c.bold(&marker, label_x, 475, marker_size, 250);
+            }
+            let origin = if next.origin.is_empty() {
+                &next.from
+            } else {
+                &next.origin
+            };
+            let destination = if next.destination.is_empty() {
+                &next.to
+            } else {
+                &next.destination
+            };
+            let (left, right_label) = if right {
+                (origin, destination)
+            } else {
+                (destination, origin)
+            };
+            c.text(&short(left, 22), 66, 518, 23.0, 50);
+            c.text_right(&short(right_label, 22), 694, 518, 23.0, 50);
         } else {
-            "WEITERE VORBEIFAHRTEN"
-        },
-        42,
-        628,
-        27.0,
-        35,
-    );
-    for (i, p) in upcoming
-        .iter()
-        .skip(if shared.is_some() { 2 } else { 1 })
-        .take(3)
-        .enumerate()
-    {
-        let local = p.at.with_timezone(&tz);
-        let y = 692 + i as i32 * 88;
-        let destination = if p.destination.is_empty() {
-            format!("via {}", p.to)
-        } else {
-            p.destination.clone()
-        };
-        let destination = format!("→ {}", short(&destination, 20));
-        let (train, _) = line_and_number(p);
-        let delay = delay_label(p.delay_seconds)
-            .map(|value| format!("  {value}"))
-            .unwrap_or_default();
-        let left = format!("{train}{delay}");
-        let destination_size = fit_text(&c, &destination, 35.0, 330.0);
-        let right_width = c.text_width(&destination, destination_size);
-        let train_x = 154;
-        let left_width = (716.0 - right_width - 24.0 - train_x as f32).max(40.0);
-        let left_size = fit_text(&c, &left, 35.0, left_width);
-        c.text(&local.format("%H:%M").to_string(), 42, y, 35.0, 20);
-        c.bold(train, train_x, y, left_size, 20);
-        let delay_x = train_x + c.text_width(train, left_size).ceil() as i32;
-        c.text(&delay, delay_x, y, left_size, 55);
-        c.text_right(&destination, 716, y, destination_size, 20);
-        c.rect(42, y + 28, 674, 1, 150);
+            c.text("Keine Vorbeifahrt", 42, 260, 46.0, 20);
+            c.text("im Abfragezeitraum gefunden.", 42, 305, 27.0, 80);
+        }
+        c.rect(42, 578, 674, 2, 60);
+        c.text(
+            if stale {
+                "LETZTE DATEN (VERALTET)"
+            } else {
+                "WEITERE VORBEIFAHRTEN"
+            },
+            42,
+            628,
+            27.0,
+            35,
+        );
+        for (i, p) in upcoming
+            .iter()
+            .skip(if shared.is_some() { 2 } else { 1 })
+            .take(3)
+            .enumerate()
+        {
+            let local = p.at.with_timezone(&tz);
+            let y = 692 + i as i32 * 88;
+            let destination = if p.destination.is_empty() {
+                format!("via {}", p.to)
+            } else {
+                p.destination.clone()
+            };
+            let destination = format!("→ {}", short(&destination, 20));
+            let (train, _) = line_and_number(p);
+            let delay = delay_label(p.delay_seconds)
+                .map(|value| format!("  {value}"))
+                .unwrap_or_default();
+            let left = format!("{train}{delay}");
+            let destination_size = fit_text(&c, &destination, 35.0, 330.0);
+            let right_width = c.text_width(&destination, destination_size);
+            let train_x = 154;
+            let left_width = (716.0 - right_width - 24.0 - train_x as f32).max(40.0);
+            let left_size = fit_text(&c, &left, 35.0, left_width);
+            c.text(&local.format("%H:%M").to_string(), 42, y, 35.0, 20);
+            c.bold(train, train_x, y, left_size, 20);
+            let delay_x = train_x + c.text_width(train, left_size).ceil() as i32;
+            c.text(&delay, delay_x, y, left_size, 55);
+            c.text_right(&destination, 716, y, destination_size, 20);
+            c.rect(42, y + 28, 674, 1, 150);
+        }
     }
     let age = Utc::now() - fetched;
     let status = if offline || unconfirmed || age >= Duration::minutes(stale_after) {
@@ -862,7 +1137,7 @@ pub(crate) fn draw(
     let path = SCREEN_PATH;
     if let Err(e) = render(cfg, tz, passages, fetched, offline, unconfirmed, path) {
         eprintln!("Bildfehler: {e}");
-        draw_message_oriented("Bildfehler", "Bitte in KUAL neu starten.", cfg.orientation);
+        draw_message_oriented("Bildfehler", "Bitte in KUAL neu starten.", cfg.display_mode);
         return;
     }
     let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
@@ -903,8 +1178,12 @@ mod tests {
         let passages = [a, b];
         let path =
             std::env::temp_dir().join(format!("railwatch-shared-{}.png", std::process::id()));
-        for orientation in [Orientation::Portrait, Orientation::Landscape] {
-            cfg.orientation = orientation;
+        for orientation in [
+            DisplayMode::Portrait,
+            DisplayMode::Landscape,
+            DisplayMode::Large,
+        ] {
+            cfg.display_mode = orientation;
             render(
                 &cfg,
                 chrono_tz::Europe::Berlin,

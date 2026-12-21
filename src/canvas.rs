@@ -127,6 +127,18 @@ impl Canvas {
         width: usize,
         height: usize,
     ) -> Result<(), String> {
+        self.logo_with_ink(source, x, y, width, height, 25)
+    }
+
+    pub fn logo_with_ink(
+        &mut self,
+        source: &[u8],
+        x: i32,
+        y: i32,
+        width: usize,
+        height: usize,
+        color: u8,
+    ) -> Result<(), String> {
         let mut decoder = png::Decoder::new(Cursor::new(source));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
@@ -178,7 +190,7 @@ impl Canvas {
                     }
                 }
                 if let Some(average) = ink.checked_div(samples) {
-                    self.pixel(x + dx as i32, y + dy as i32, 25, average as u8);
+                    self.pixel(x + dx as i32, y + dy as i32, color, average as u8);
                 }
             }
         }

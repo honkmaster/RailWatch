@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{collections::HashMap, io::Read, time};
 
 use crate::geometry::{bearing, decode_polyline, meters, project};
-use crate::model::{Config, Orientation, Passage};
+use crate::model::{Config, DisplayMode, Passage};
 use crate::schedule::still_visible;
 
 const API: &str = "https://api.transitous.org/api/v6/map/trips";
@@ -177,10 +177,11 @@ struct TripDetails {
     fetched: DateTime<Utc>,
 }
 
-fn detail_limit(orientation: Orientation) -> usize {
-    match orientation {
-        Orientation::Portrait => 4,
-        Orientation::Landscape => 7,
+fn detail_limit(mode: DisplayMode) -> usize {
+    match mode {
+        DisplayMode::Portrait => 4,
+        DisplayMode::Landscape => 7,
+        DisplayMode::Large => 2,
     }
 }
 
@@ -317,7 +318,7 @@ fn fetch(
             && (a.at - b.at).num_minutes().abs() < 2
     });
     details.retain(|_, entry| now - entry.fetched < Duration::hours(6));
-    for passage in passages.iter_mut().take(detail_limit(cfg.orientation)) {
+    for passage in passages.iter_mut().take(detail_limit(cfg.display_mode)) {
         if passage.trip_id.is_empty() {
             continue;
         }
@@ -382,8 +383,9 @@ mod tests {
 
     #[test]
     fn trip_details_cover_visible_passages() {
-        assert_eq!(detail_limit(Orientation::Portrait), 4);
-        assert_eq!(detail_limit(Orientation::Landscape), 7);
+        assert_eq!(detail_limit(DisplayMode::Portrait), 4);
+        assert_eq!(detail_limit(DisplayMode::Landscape), 7);
+        assert_eq!(detail_limit(DisplayMode::Large), 2);
     }
 
     #[test]

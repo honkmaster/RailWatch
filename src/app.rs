@@ -118,12 +118,12 @@ pub(crate) fn run() {
         .parse::<Tz>()
         .unwrap_or(chrono_tz::Europe::Berlin);
     if !probe {
-        touch::enable(config.orientation == crate::model::Orientation::Landscape);
+        touch::enable(config.display_mode == crate::model::DisplayMode::Landscape);
         thread::sleep(time::Duration::from_secs(3));
         draw_message_oriented(
             "Daten werden geladen",
             "Bitte einen Moment warten.",
-            config.orientation,
+            config.display_mode,
         );
     }
     let mut provider = Transitous::default();
@@ -167,7 +167,7 @@ pub(crate) fn run() {
                 draw_message_oriented(
                     "Anfrage fehlgeschlagen",
                     "Bitte das Railwatch-Log prüfen.",
-                    config.orientation,
+                    config.display_mode,
                 );
                 return;
             }
@@ -190,7 +190,7 @@ pub(crate) fn run() {
             draw_error(
                 "Keine gespeicherten Daten.",
                 config.automatic_refresh,
-                config.orientation,
+                config.display_mode,
             );
         }
         if !config.automatic_refresh {
@@ -294,7 +294,7 @@ pub(crate) fn run() {
                     draw_message_oriented(
                         "Anfrage fehlgeschlagen",
                         "Bitte das Railwatch-Log prüfen.",
-                        config.orientation,
+                        config.display_mode,
                     );
                     break;
                 }

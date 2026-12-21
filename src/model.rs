@@ -3,10 +3,11 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum Orientation {
+pub(crate) enum DisplayMode {
     #[default]
     Portrait,
     Landscape,
+    Large,
 }
 
 #[derive(Deserialize)]
@@ -23,8 +24,8 @@ pub(crate) struct Config {
     pub(crate) automatic_refresh: bool,
     #[serde(default)]
     pub(crate) contact_email: String,
-    #[serde(default)]
-    pub(crate) orientation: Orientation,
+    #[serde(default, alias = "orientation")]
+    pub(crate) display_mode: DisplayMode,
     /// Compass bearing, in degrees, of the right-hand side of the diagram.
     #[serde(default)]
     pub(crate) track_direction: Option<f64>,
@@ -77,20 +78,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn orientation_defaults_to_portrait_and_validates_values() {
+    fn display_mode_defaults_to_portrait_and_accepts_legacy_orientation() {
         let json = include_str!("../config.example.json");
-        let without = json.replace(",\n  \"orientation\": \"portrait\"", "");
+        let without = json.replace(",\n  \"display_mode\": \"portrait\"", "");
         assert_eq!(
             serde_json::from_str::<Config>(&without)
                 .unwrap()
-                .orientation,
-            Orientation::Portrait
+                .display_mode,
+            DisplayMode::Portrait
         );
         assert_eq!(
             serde_json::from_str::<Config>(&json.replace("\"portrait\"", "\"landscape\""))
                 .unwrap()
-                .orientation,
-            Orientation::Landscape
+                .display_mode,
+            DisplayMode::Landscape
+        );
+        assert_eq!(
+            serde_json::from_str::<Config>(&json.replace("\"portrait\"", "\"large\""))
+                .unwrap()
+                .display_mode,
+            DisplayMode::Large
+        );
+        assert_eq!(
+            serde_json::from_str::<Config>(
+                &json
+                    .replace("\"display_mode\"", "\"orientation\"")
+                    .replace("\"portrait\"", "\"landscape\"")
+            )
+            .unwrap()
+            .display_mode,
+            DisplayMode::Landscape
         );
         assert!(
             serde_json::from_str::<Config>(&json.replace("\"portrait\"", "\"sideways\"")).is_err()

@@ -12,6 +12,10 @@ Landscape layout:
 
 ![Landscape dashboard preview with synthetic train data](docs/landscape-preview.png)
 
+Large-type portrait layout:
+
+![Large dashboard preview with synthetic train data](docs/large-preview.png)
+
 When two trains have the same displayed countdown, the shared view shows both:
 
 ![Shared next passages preview with synthetic train data](docs/shared-preview.png)
@@ -41,11 +45,12 @@ This is experimental software. Touch capture, the power-button exit and
 background operation still need on-device verification; see the recovery notes
 below before running it.
 
-## Coordinates
+## Configuration
+
+### Location and configuration file
 
 Copy `config.example.json` to `config.local.json` and edit the copy for your
-location. The example uses the public location of Bremen Hbf, not a home
-address. `config.local.json` is ignored by Git; keep backups of it separately
+location. `config.local.json` is ignored by Git; keep backups of it separately
 and check that private files are not tracked before publishing.
 
 ```json
@@ -58,10 +63,12 @@ and check that private files are not tracked before publishing.
   "label": "Beispielstandort",
   "contact_email": "",
   "automatic_refresh": false,
-  "orientation": "portrait",
+  "display_mode": "portrait",
   "track_direction": null
 }
 ```
+
+### Contact email
 
 Set `contact_email` to your own contact email before running the app or a
 probe. It is included in the HTTP User-Agent sent to Transitous so its
@@ -69,13 +76,23 @@ operators can contact the person responsible for the requests. Do not commit
 your private configuration. Existing installations must add this field to
 their Kindle configuration before upgrading.
 
-Set `"orientation"` to `"landscape"` for the six-row landscape layout, or
-`"portrait"` for the original layout. If omitted, it defaults to portrait, so
-existing configurations continue to work. Edit `documents/railwatch.json` on
+### Display mode
+
+Set `"display_mode"` to `"landscape"` for the six-row landscape layout,
+`"portrait"` for the original layout, or `"large"` for a large-type
+origin-to-destination portrait view that supports simultaneous trains. If omitted, it
+defaults to portrait. The previous `"orientation"` setting remains supported;
+use only one of the two settings. Edit `documents/railwatch.json` on
 the Kindle (or edit `config.local.json` and explicitly run `just deploy-config`)
 and restart Railwatch. Landscape rotates Railwatch's image, not the Kindle's
 system display; turn the Kindle counterclockwise to view it. If the exit icon 
 does not respond, use the physical power button or the KUAL stop action.
+
+### Automatic refresh
+
+`"automatic_refresh"` defaults to `false`. See
+[Refresh and offline behavior](#refresh-and-offline-behavior) before enabling
+automatic polling.
 
 ### Track direction
 

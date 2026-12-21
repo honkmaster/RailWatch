@@ -1,12 +1,16 @@
 use chrono::{Duration, Utc};
 
 use crate::dashboard::{render, render_landscape};
-use crate::model::{Config, Passage};
+use crate::model::{Config, DisplayMode, Passage};
 
 pub(crate) fn render_preview(args: &[String]) {
     let shared = args.iter().any(|arg| arg == "--shared");
+    let large = args.iter().any(|arg| arg == "--large");
     let mut cfg: Config =
         serde_json::from_str(include_str!("../config.example.json")).expect("example config");
+    if large {
+        cfg.display_mode = DisplayMode::Large;
+    }
     let westbound = args.iter().any(|arg| arg == "--westbound");
     let eastbound = args.iter().any(|arg| arg == "--eastbound");
     if westbound || eastbound {
@@ -96,6 +100,30 @@ pub(crate) fn render_preview(args: &[String]) {
         p.origin = "Bremen".into();
         p.destination = "Oldenburg".into();
         p.local_bearing = Some(270.0);
+    }
+    if args.iter().any(|arg| arg == "--before") {
+        for p in passages.iter_mut().take(if shared { 2 } else { 1 }) {
+            p.segment_departure = now + Duration::minutes(2);
+        }
+    }
+    if large {
+        let path = if shared {
+            "large-shared-preview.png"
+        } else {
+            "large-preview.png"
+        };
+        render(
+            &cfg,
+            chrono_tz::Europe::Berlin,
+            &passages,
+            now,
+            false,
+            false,
+            path,
+        )
+        .expect("large preview");
+        println!("Wrote {path} (synthetic sample data)");
+        return;
     }
     if shared && !args.iter().any(|arg| arg == "--portrait") {
         render_landscape(
