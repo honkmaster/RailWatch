@@ -217,8 +217,7 @@ and FBInk version and should be checked on the device.
 
 ## Data and limitations
 
-- Transit data: [Transitous data sources](https://transitous.org/sources/).
-- Map data: [© OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright).
+### Passage estimates
 
 The app requests data from Transitous when launched and estimates passage
 times by interpolating along returned route geometry. Estimates are not GPS
@@ -230,6 +229,8 @@ false positives. Automatic polling is optional; the latest snapshot is cached
 locally for offline recovery. The MVP does not snap coordinates to railway
 infrastructure or support detailed trip pages. This is not a safety-critical
 application.
+
+### Trip details and codeshares
 
 For the displayed trains, Railwatch also requests trip details to obtain
 destinations: up to four trains in portrait or seven in landscape. Successful
@@ -244,16 +245,23 @@ direction and exact scheduled segment times agree and the match is unique.
 The IC entry and its prediction are retained. Unconfirmed or ambiguous matches
 remain separate; not all duplicate representations can be recognised.
 
+### Delays and direction
+
 When both real-time and scheduled segment times are usable, a positive delay is
 estimated at the selected location by comparing the interpolated passing times.
 Arrows in the upcoming list point toward the named destination; they do not
 represent a compass direction.
+
+### Service usage
 
 Transitous is a volunteer-run service. Check its current API and usage policy
 before repeated/permanent use. Requests identify the application, version, and
 configured contact email in the User-Agent. The Kindle must have Wi-Fi access.
 
 ## Licences and attribution
+
+- Transit data: [Transitous data sources](https://transitous.org/sources/).
+- Map data: [© OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright).
 
 Railwatch's original source code and documentation are licensed under the
 [MIT License](LICENSE).
