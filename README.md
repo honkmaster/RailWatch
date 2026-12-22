@@ -217,6 +217,9 @@ and FBInk version and should be checked on the device.
 
 ## Data and limitations
 
+- Transit data: [Transitous data sources](https://transitous.org/sources/).
+- Map data: [© OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright).
+
 The app requests data from Transitous when launched and estimates passage
 times by interpolating along returned route geometry. Estimates are not GPS
 positions and may be inaccurate. “Echtzeitprognose” means the estimate uses
