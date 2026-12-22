@@ -179,6 +179,107 @@ struct TripDetails {
     fetched: DateTime<Utc>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct ScheduledSegment {
+    from: String,
+    to: String,
+    departure: DateTime<Utc>,
+    arrival: DateTime<Utc>,
+}
+
+fn scheduled_segment(segment: &Value) -> Option<ScheduledSegment> {
+    let from = value_string(field(segment, &["from", "name"]));
+    let to = value_string(field(segment, &["to", "name"]));
+    if from.is_empty() || to.is_empty() || from == to {
+        return None;
+    }
+    let departure = timestamp(segment.get("scheduledDeparture"))?;
+    let arrival = timestamp(segment.get("scheduledArrival"))?;
+    if arrival <= departure {
+        return None;
+    }
+    Some(ScheduledSegment {
+        from,
+        to,
+        departure,
+        arrival,
+    })
+}
+
+// Only the observed IC 56/5xxxx convention is recognised; other pairs remain visible.
+fn ic_codeshare_numbers(ic: &str, codeshare: &str) -> bool {
+    let Some(number) = ic.strip_prefix("IC ") else {
+        return false;
+    };
+    let Some(shared) = codeshare
+        .strip_prefix("IC56 (")
+        .and_then(|s| s.strip_suffix(')'))
+    else {
+        return false;
+    };
+    number.len() == 4
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && shared == format!("5{number}")
+}
+
+fn possible_codeshare(
+    ic: &Passage,
+    shared: &Passage,
+    segments: &HashMap<String, Vec<ScheduledSegment>>,
+) -> bool {
+    !ic.trip_id.is_empty()
+        && !shared.trip_id.is_empty()
+        && ic.trip_id != shared.trip_id
+        && ic_codeshare_numbers(&ic.line, &shared.line)
+        && ic.from == shared.from
+        && ic.to == shared.to
+        && segments
+            .get(&ic.trip_id)
+            .zip(segments.get(&shared.trip_id))
+            .is_some_and(|(a, b)| {
+                a.iter().any(|segment| {
+                    segment.from == ic.from && segment.to == ic.to && b.contains(segment)
+                })
+            })
+}
+
+fn merge_codeshares(
+    passages: &mut Vec<Passage>,
+    segments: &HashMap<String, Vec<ScheduledSegment>>,
+) {
+    let mut remove = Vec::new();
+    for (shared_index, shared) in passages.iter().enumerate() {
+        if shared.operator != "DB Fernverkehr (Codesharing)" {
+            continue;
+        }
+        let matches: Vec<_> = passages
+            .iter()
+            .enumerate()
+            .filter(|(_, ic)| {
+                ic.operator == "DB Fernverkehr AG" && possible_codeshare(ic, shared, segments)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if matches.len() == 1 {
+            let ic_index = matches[0];
+            // Never merge when more than one codeshare claims the same IC.
+            let count = passages
+                .iter()
+                .filter(|candidate| {
+                    candidate.operator == "DB Fernverkehr (Codesharing)"
+                        && possible_codeshare(&passages[ic_index], candidate, segments)
+                })
+                .count();
+            if count == 1 {
+                remove.push(shared_index);
+            }
+        }
+    }
+    for index in remove.into_iter().rev() {
+        passages.remove(index);
+    }
+}
+
 fn generic_station_name(name: &str) -> bool {
     let normalized = name
         .split_whitespace()
@@ -485,6 +586,22 @@ fn fetch(
         .or_else(|| data.get("trips").and_then(Value::as_array))
         .or_else(|| data.get("segments").and_then(Value::as_array))
         .ok_or_else(|| "Transitous-Antwort enthält keine Zugabschnitte.".to_string())?;
+    let mut scheduled: HashMap<String, Vec<ScheduledSegment>> = HashMap::new();
+    for segment in segments {
+        if let Some(signature) = scheduled_segment(segment) {
+            if let Some(trips) = segment.get("trips").and_then(Value::as_array) {
+                for trip in trips {
+                    let id = value_string(trip.get("tripId"));
+                    if !id.is_empty() {
+                        let entries = scheduled.entry(id).or_default();
+                        if !entries.contains(&signature) {
+                            entries.push(signature.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut passages: Vec<_> = segments
         .iter()
         .filter_map(|s| make_passage(s, cfg))
@@ -515,7 +632,22 @@ fn fetch(
             && (a.at - b.at).num_minutes().abs() < 2
     });
     details.retain(|_, entry| now - entry.fetched < Duration::hours(6));
-    for passage in passages.iter_mut().take(detail_limit(cfg.display_mode)) {
+    let visible_limit = detail_limit(cfg.display_mode);
+    // Fetch extra details only for plausible partners of the initially visible
+    // passages; this also handles a partner just beyond the visible limit.
+    let mut detail_indices: Vec<usize> = (0..passages.len().min(visible_limit)).collect();
+    for i in 0..passages.len().min(visible_limit) {
+        for j in 0..passages.len() {
+            if (possible_codeshare(&passages[i], &passages[j], &scheduled)
+                || possible_codeshare(&passages[j], &passages[i], &scheduled))
+                && !detail_indices.contains(&j)
+            {
+                detail_indices.push(j);
+            }
+        }
+    }
+    for index in detail_indices {
+        let passage = &mut passages[index];
         if passage.trip_id.is_empty() {
             continue;
         }
@@ -593,6 +725,7 @@ fn fetch(
         passage.operator = entry.operator;
         passage.train = entry.train;
     }
+    merge_codeshares(&mut passages, &scheduled);
     Ok(passages)
 }
 
@@ -601,6 +734,85 @@ mod tests {
     use super::*;
     use crate::test_support::{config, line};
     use serde_json::json;
+
+    fn codeshare_fixture() -> (Vec<Passage>, HashMap<String, Vec<ScheduledSegment>>) {
+        let mut ic = crate::test_support::example_passage("IC 2431", "IC 2431");
+        ic.trip_id = "ic".into();
+        ic.operator = "DB Fernverkehr AG".into();
+        ic.from = "A".into();
+        ic.to = "B".into();
+        ic.destination = "Hannover".into();
+        ic.quality = "Echtzeitprognose".into();
+        let mut shared = crate::test_support::example_passage("IC56 (52431)", "052431");
+        shared.trip_id = "shared".into();
+        shared.operator = "DB Fernverkehr (Codesharing)".into();
+        shared.from = "A".into();
+        shared.to = "B".into();
+        shared.destination = "Bremen".into();
+        shared.at += Duration::minutes(5);
+        let segment = ScheduledSegment {
+            from: "A".into(),
+            to: "B".into(),
+            departure: ic.at,
+            arrival: ic.at + Duration::minutes(10),
+        };
+        let signatures = HashMap::from([
+            ("ic".into(), vec![segment.clone()]),
+            ("shared".into(), vec![segment]),
+        ]);
+        (vec![shared, ic], signatures)
+    }
+
+    #[test]
+    fn merges_verified_codeshare_and_keeps_real_time_ic() {
+        let (mut passages, signatures) = codeshare_fixture();
+        merge_codeshares(&mut passages, &signatures);
+        assert_eq!(passages.len(), 1);
+        assert_eq!(passages[0].line, "IC 2431");
+        assert_eq!(passages[0].destination, "Hannover");
+        assert_eq!(passages[0].quality, "Echtzeitprognose");
+    }
+
+    #[test]
+    fn does_not_merge_without_evidence() {
+        let (passages, signatures) = codeshare_fixture();
+        assert!(possible_codeshare(&passages[1], &passages[0], &signatures));
+        let mut different_time = signatures.clone();
+        different_time.get_mut("shared").unwrap()[0].arrival += Duration::minutes(1);
+        assert!(!possible_codeshare(
+            &passages[1],
+            &passages[0],
+            &different_time
+        ));
+        let mut different_direction = codeshare_fixture().0;
+        different_direction[0].from = "B".into();
+        different_direction[0].to = "A".into();
+        assert!(!possible_codeshare(
+            &different_direction[1],
+            &different_direction[0],
+            &signatures
+        ));
+        let mut no_operator = codeshare_fixture().0;
+        no_operator[0].operator.clear();
+        merge_codeshares(&mut no_operator, &signatures);
+        assert_eq!(no_operator.len(), 2);
+        assert!(!ic_codeshare_numbers("IC 2431", "IC56 (52432)"));
+        assert!(!ic_codeshare_numbers("ICE 2431", "IC56 (52431)"));
+    }
+
+    #[test]
+    fn ambiguous_partners_remain_visible() {
+        let (mut passages, mut signatures) = codeshare_fixture();
+        let mut duplicate = crate::test_support::example_passage("IC56 (52431)", "052431");
+        duplicate.trip_id = "other".into();
+        duplicate.operator = "DB Fernverkehr (Codesharing)".into();
+        duplicate.from = "A".into();
+        duplicate.to = "B".into();
+        signatures.insert("other".into(), signatures["shared"].clone());
+        passages.push(duplicate);
+        merge_codeshares(&mut passages, &signatures);
+        assert_eq!(passages.len(), 3);
+    }
 
     #[test]
     fn generic_names_are_exact_and_case_insensitive() {
