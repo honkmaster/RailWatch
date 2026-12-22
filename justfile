@@ -50,6 +50,15 @@ kindle-build:
     RUSTC="$("{{rustup}}" which --toolchain stable rustc)" \
     "{{rustup}}" run stable cargo build --locked --release --target "{{kindle_target}}"
 
+# Experimental Kindle 4 non-touch: use the soft-float ABI with the ARM toolchain.
+kindle4-build:
+    CC_armv7_unknown_linux_musleabi="{{kindle_linker}}" \
+    CFLAGS_armv7_unknown_linux_musleabi="-mfloat-abi=soft" \
+    CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABI_LINKER="{{kindle_linker}}" \
+    RUSTFLAGS="-C link-arg=-mfloat-abi=soft" \
+    RUSTC="$("{{rustup}}" which --toolchain stable rustc)" \
+    "{{rustup}}" run stable cargo build --locked --release --target armv7-unknown-linux-musleabi
+
 # Deploy app files to a mounted Kindle; never overwrite its config or cache.
 deploy: kindle-build
     @mount | grep -F ' on {{kindle_volume}} ' >/dev/null || { echo "Kindle volume is not mounted: {{kindle_volume}}" >&2; exit 1; }

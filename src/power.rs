@@ -1,6 +1,7 @@
-//! Read-only power information for the Paperwhite 2.
+//! Read-only power information for supported Kindles.
 
 const CAPACITY: &str = "/sys/devices/system/wario_battery/wario_battery0/battery_capacity";
+const KINDLE4_CAPACITY: &str = "/sys/devices/system/yoshi_battery/yoshi_battery0/battery_capacity";
 // On the PW2, charger/online can remain 1 with no cable attached; present
 // tracks the external charger, including when the battery reports Full.
 const PRESENT: &str = "/sys/class/power_supply/max77696-charger/present";
@@ -14,9 +15,11 @@ pub(crate) struct Power {
 }
 
 fn read_with(mut read: impl FnMut(&str) -> Option<String>) -> Power {
-    let percentage = read(CAPACITY)
-        .and_then(|value| value.trim().parse::<u8>().ok())
-        .filter(|value| *value <= 100);
+    let percentage = [CAPACITY, KINDLE4_CAPACITY].iter().find_map(|path| {
+        read(path)
+            .and_then(|value| value.trim().parse::<u8>().ok())
+            .filter(|value| *value <= 100)
+    });
     let connected = read(PRESENT)
         .and_then(|value| match value.trim() {
             "1" => Some(true),
@@ -43,7 +46,23 @@ fn read_with(mut read: impl FnMut(&str) -> Option<String>) -> Power {
 }
 
 pub(crate) fn read() -> Power {
-    read_with(|path| std::fs::read_to_string(path).ok())
+    let mut power = read_with(|path| std::fs::read_to_string(path).ok());
+    if power.percentage.is_none() {
+        power.percentage = std::process::Command::new("gasgauge-info")
+            .arg("-c")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .and_then(|output| parse_gasgauge(&output));
+    }
+    power
+}
+
+fn parse_gasgauge(output: &str) -> Option<u8> {
+    let value = output.trim();
+    let value = value.strip_suffix('%').unwrap_or(value).trim();
+    value.parse::<u8>().ok().filter(|value| *value <= 100)
 }
 
 #[cfg(test)]
@@ -103,5 +122,34 @@ mod tests {
                 percentage: None
             }
         );
+    }
+
+    #[test]
+    fn reads_kindle4_capacity_without_guessing_charger_state() {
+        assert_eq!(
+            sample(&[(KINDLE4_CAPACITY, "73\n")]),
+            Power {
+                connected: None,
+                percentage: Some(73),
+            }
+        );
+        assert_eq!(
+            sample(&[(CAPACITY, "invalid"), (KINDLE4_CAPACITY, "42")]).percentage,
+            Some(42)
+        );
+        assert_eq!(
+            sample(&[(CAPACITY, "80"), (KINDLE4_CAPACITY, "42")]).percentage,
+            Some(80)
+        );
+        assert_eq!(sample(&[(KINDLE4_CAPACITY, "101")]).percentage, None);
+    }
+
+    #[test]
+    fn parses_gasgauge_percentage_strictly() {
+        assert_eq!(parse_gasgauge("73%\n"), Some(73));
+        assert_eq!(parse_gasgauge("  42  "), Some(42));
+        assert_eq!(parse_gasgauge("101%"), None);
+        assert_eq!(parse_gasgauge("-1%"), None);
+        assert_eq!(parse_gasgauge("error 42%"), None);
     }
 }

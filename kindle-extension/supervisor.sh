@@ -3,6 +3,13 @@ cd /mnt/us/extensions/Railwatch || exit 1
 PATH=/usr/bin:/usr/sbin:/bin:/sbin:$PATH
 export PATH
 
+# A deployment-specific marker opts the older 600x800 Kindle 4 into
+# framebuffer image scaling without affecting Paperwhite installations.
+if [ -f /mnt/us/extensions/Railwatch/kindle4 ]; then
+    RAILWATCH_KINDLE4=1
+    export RAILWATCH_KINDLE4
+fi
+
 child=
 prior=$(lipc-get-prop -i com.lab126.powerd preventScreenSaver 2>/dev/null)
 case "$prior" in

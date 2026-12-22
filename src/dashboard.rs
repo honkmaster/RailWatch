@@ -12,11 +12,30 @@ const FBINK: &str = "/mnt/us/libkh/bin/fbink";
 const SCREEN_PATH: &str = "/tmp/railwatch-screen.png";
 const LARGE_SHARED_ROUTE_SPACING: i32 = 310;
 
-pub(crate) fn flash_screen() {
-    match Command::new(FBINK)
-        .args(["-q", "-f", "-c", "-i", SCREEN_PATH])
+fn fbink_args(path: &str, flash: bool, kindle4: bool) -> Vec<&str> {
+    let mut args = vec!["-q"];
+    if flash {
+        args.push("-f");
+    }
+    args.push("-c");
+    if kindle4 {
+        // Keep the original aspect ratio and fit the entire dashboard on the
+        // 600x800 screen. FBInk scales the image, including error screens.
+        args.extend(["-g", "w=-2,h=-2,halign=CENTER"]);
+    }
+    args.extend(["-i", path]);
+    args
+}
+
+fn display_image(path: &str, flash: bool) -> std::io::Result<std::process::ExitStatus> {
+    let kindle4 = std::env::var_os("RAILWATCH_KINDLE4").is_some();
+    Command::new(FBINK)
+        .args(fbink_args(path, flash, kindle4))
         .status()
-    {
+}
+
+pub(crate) fn flash_screen() {
+    match display_image(SCREEN_PATH, true) {
         Ok(status) if status.success() => {}
         Ok(status) => eprintln!("Vollständige Bildschirmaktualisierung fehlgeschlagen: {status}"),
         Err(error) => eprintln!("Vollständige Bildschirmaktualisierung fehlgeschlagen: {error}"),
@@ -37,7 +56,7 @@ pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: Disp
         c.text(detail, 42, 305, 24.0, 75);
         let path = SCREEN_PATH;
         if c.save_rotated(path).is_ok() {
-            let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
+            let _ = display_image(path, false);
         }
         return;
     }
@@ -49,7 +68,7 @@ pub(crate) fn draw_message_oriented(title: &str, detail: &str, orientation: Disp
     c.text(detail, 42, 305, 24.0, 75);
     let path = SCREEN_PATH;
     if c.save(path).is_ok() {
-        let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
+        let _ = display_image(path, false);
     }
 }
 
@@ -1175,13 +1194,34 @@ pub(crate) fn draw(
         draw_message_oriented("Bildfehler", "Bitte in KUAL neu starten.", cfg.display_mode);
         return;
     }
-    let _ = Command::new(FBINK).args(["-q", "-c", "-i", path]).status();
+    if let Err(error) = display_image(path, false) {
+        eprintln!("Bildschirmausgabe fehlgeschlagen: {error}");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::example_passage;
+
+    #[test]
+    fn kindle4_scales_all_display_refreshes_to_fit() {
+        assert_eq!(
+            fbink_args("/tmp/screen.png", false, true),
+            [
+                "-q",
+                "-c",
+                "-g",
+                "w=-2,h=-2,halign=CENTER",
+                "-i",
+                "/tmp/screen.png"
+            ]
+        );
+        assert_eq!(
+            fbink_args("/tmp/screen.png", true, false),
+            ["-q", "-f", "-c", "-i", "/tmp/screen.png"]
+        );
+    }
 
     #[test]
     fn abbreviates_city_qualified_hauptbahnhof() {

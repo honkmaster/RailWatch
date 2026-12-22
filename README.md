@@ -2,9 +2,9 @@
 
 Railwatch is a native KUAL-launched Kindle dashboard that estimates when
 passenger trains will pass a location you choose. It targets the Kindle
-Paperwhite 2 (6th generation, firmware 5.12.2.2), but may work on other
-Kindles; those have not been tested. It uses FBInk to draw a grayscale
-dashboard and does not use the Kindle browser.
+Paperwhite 2 (6th generation, firmware 5.12.2.2); an adapted build has also
+been launched successfully on a Kindle 4 non-touch (firmware 4.1.4). It
+uses FBInk to draw a grayscale dashboard and does not use the Kindle browser.
 
 ![Railwatch dashboard preview with synthetic train data](docs/preview.png)
 
@@ -25,10 +25,10 @@ The previews use synthetic data and a public example location.
 ## Prerequisites and risks
 
 - A Kindle with Wi-Fi. Railwatch targets the Kindle Paperwhite 2 (6th
-  generation) with firmware 5.12.2.2, the only device available to the
-  developer. It may work on other Kindle models or firmware versions, but they
-  have not been tested; display layout, touch input and other device-specific
-  behavior may need changes.
+  generation) with firmware 5.12.2.2. The adapted Kindle 4 non-touch build
+  described below has also been launched successfully on firmware 4.1.4. Other
+  models and firmware versions have not been tested; display layout, input and
+  other device-specific behavior may need changes.
 - A **jailbroken Kindle**, with KUAL installed and working. Jailbreaking and
   installing KUAL are separate from Railwatch and are not provided here. The
   method depends on the device and firmware; consult the
@@ -41,9 +41,9 @@ The previews use synthetic data and a public example location.
   cross-compiler for building the Kindle executable. The deployment recipe
   below assumes macOS.
 
-This is experimental software. Touch capture, the power-button exit and
-background operation still need on-device verification; see the recovery notes
-below before running it.
+This is experimental software. Touch capture and background operation still
+need further on-device verification; see the recovery notes below before
+running it.
 
 ## Configuration
 
@@ -156,6 +156,23 @@ then select **Railwatch → Open train dashboard**.
 3. Eject and disconnect the Kindle, then select **Railwatch → Open train
    dashboard** in KUAL.
 4. Check the data timestamp and try the exit control.
+
+### Experimental Kindle 4 non-touch
+
+The Kindle 4 non-touch has a 600 × 800 display and no touchscreen or
+frontlight. Build its soft-float executable with `just kindle4-build`, copy
+`target/armv7-unknown-linux-musleabi/release/railwatch-kindle` as
+`extensions/Railwatch/railwatch`, install the normal launcher scripts, and
+create an empty `extensions/Railwatch/kindle4` file. This opts into scaling
+the dashboard to fit the smaller screen; it does not change the Paperwhite
+build. Install the Kindle-compatible FBInk separately at
+`libkh/bin/fbink`, and set `frontlight_off` to `false` in its configuration.
+
+The scaled dashboard and physical-button controls have been verified on a Kindle
+4 non-touch running firmware 4.1.4. Background behavior still needs further
+verification. The on-screen exit icon is not usable without touch. Keep the KUAL **Stop
+dashboard** recovery action available; a restart may be needed if the device
+interface cannot be reached.
 
 The footer shows the battery percentage and, when detectable, whether external
 power is connected. Readings update when the dashboard redraws; missing or
